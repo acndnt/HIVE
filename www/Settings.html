@@ -30,7 +30,7 @@ a{color:var(--tx, #F2F2F3)}a:hover{color:var(--tx, #F2F2F3)}
 .noscr::-webkit-scrollbar{display:none}.noscr{scrollbar-width:none}
 input::placeholder,textarea::placeholder{color:var(--dim, #6E6E73)}
 input[data-in]:focus{outline:none;border-bottom:2px solid var(--tx, #F2F2F3)!important}[data-sheet="add"] input[data-in]:focus{border-bottom:0!important}textarea[data-in]:focus{outline:none;border-color:var(--tx, #F2F2F3)!important}
-@keyframes tkpop{0%{transform:scale(.35)}55%{transform:scale(1.22)}100%{transform:scale(1)}}@keyframes tkring{0%{opacity:.85;transform:scale(.7)}100%{opacity:0;transform:scale(2)}}@keyframes tkbump{0%{transform:scale(1)}40%{transform:scale(1.07)}100%{transform:scale(1)}}[data-pop] .on{position:relative;animation:tkpop .45s cubic-bezier(.2,1.5,.4,1)}[data-pop] .on::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:2px solid rgba(255,255,255,.85);animation:tkring .55s ease-out forwards}[data-pop]:not([data-pop="s"]):not([data-pop="full"]) [data-cap]{animation:tkbump .45s ease}[data-list="ms"] > [data-pop] > span:first-child > *{animation:tkpop .45s cubic-bezier(.2,1.5,.4,1)}@media (prefers-reduced-motion: reduce){[data-pop] *,[data-pop] *::after{animation:none!important}}
+@keyframes tkpop{0%{transform:scale(.35)}55%{transform:scale(1.22)}100%{transform:scale(1)}}@keyframes tkring{0%{opacity:.85;transform:scale(.7)}100%{opacity:0;transform:scale(2)}}@keyframes tkbump{0%{transform:scale(1)}40%{transform:scale(1.07)}100%{transform:scale(1)}}[data-pop] .on{position:relative;animation:tkpop .45s cubic-bezier(.2,1.5,.4,1)}[data-pop] .on::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:2px solid rgba(255,255,255,.85);animation:tkring .55s ease-out forwards}[data-pop]:not([data-pop="s"]):not([data-pop="full"]) [data-cap]{animation:tkbump .45s ease}[data-any][data-pop] [data-anyc]{animation:tkbump .45s ease}[data-list="ms"] > [data-pop] > span:first-child > *{animation:tkpop .45s cubic-bezier(.2,1.5,.4,1)}@media (prefers-reduced-motion: reduce){[data-pop] *,[data-pop] *::after{animation:none!important}}
 
 html,body{margin:0;height:100%;background:#0A0A10;overflow:hidden;overscroll-behavior:none;-webkit-text-size-adjust:100%;
 -webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
@@ -173,7 +173,9 @@ let h = 0;
 if (d) h = mx === r ? ((g - b) / d + 6) % 6 : (mx === g ? (b - r) / d + 2 : (r - g) / d + 4);
 return [h * 60, mx ? d / mx : 0, mx];
 }
-partner(hex) { const c = this.toHsv(hex); return this.hsv((c[0] + 34) % 360, Math.max(0.3, c[1] * 0.8), Math.min(1, c[2] + 0.06)); }
+partner(hex) {
+// a picked colour's gradient stays in its own hue: the same colour, lighter and softer at the other end
+const c = this.toHsv(hex); return this.hsv(c[0], c[1] * 0.55, Math.min(1, c[2] + 0.2)); }
 gradOf(hex) { const c = this.toHsv(hex); return 'linear-gradient(135deg, ' + this.hsv(c[0], c[1] * 0.5, Math.min(1, c[2] + 0.15)) + ' 0%, ' + hex + ' 100%)'; }
 wheelFor() { const w = this.store().ch.wheelFor; return w === 'dream' || w === 'cdream' ? w : 'theme'; }
 wheelTarget(w) { const a = w && w.getAttribute('data-wheel'); return a === 'theme' || a === 'stat' ? a : this.wheelFor(); }
@@ -222,11 +224,48 @@ el.style.display = 'flex'; el.classList.add('up');
 void el.offsetHeight;
 el.style.transition = ''; if (sec) sec.style.transition = '';
 }
+dayAnim(pv, nv) {
+// a new day: the highlight glides across, the old day's list slides out and the new one slides in
+const root = this._root, st = root && root.querySelector('[data-strip]');
+if (pv === nv || !st || !st.animate || !st.offsetParent) return false;
+const dir = nv > pv ? 1 : -1, E = 'cubic-bezier(0.25, 1, 0.5, 1)';
+const sibs = () => { const o = []; let e = st.nextElementSibling; while (e) { if (getComputedStyle(e).display !== 'none') o.push(e); e = e.nextElementSibling; } return o; };
+const want = this.monOff(nv);
+if (this.monOff(pv) !== want) { const first = st.querySelector('[data-sday]'); if (first) { st._wk = want; st.scrollTo({ left: ((want - +first.getAttribute('data-sday')) / 7) * st.clientWidth, behavior: 'smooth' }); } }
+this.dayGlide(st, pv, nv);
+const old = sibs();
+old.forEach((e) => e.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(' + (-dir * 30) + 'px)' }], { duration: 150, easing: 'ease-in', fill: 'forwards' }));
+clearTimeout(this._dayT);
+this._dayT = setTimeout(() => {
+if (!this._root) return;
+this.save(); this.hydrate();
+old.forEach((e) => e.getAnimations().forEach((x) => x.cancel()));
+sibs().forEach((e, i) => e.animate([{ opacity: 0, transform: 'translateX(' + (dir * 30) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 320, delay: i * 30, easing: E, fill: 'backwards' }));
+}, 150);
+return true;
+}
+dayGlide(st, pv, nv) {
+const o = st.querySelector('[data-sday="' + pv + '"]'), n = st.querySelector('[data-sday="' + nv + '"]');
+st.querySelectorAll('[data-sday]').forEach((e) => e.setAttribute('aria-pressed', +e.getAttribute('data-sday') === nv ? 'true' : 'false'));
+if (!n || !n.animate) return;
+if (!o || this.monOff(pv) !== this.monOff(nv)) { n.animate([{ transform: 'scale(0.8)', opacity: 0.3 }, { transform: 'none', opacity: 1 }], { duration: 420, delay: 120, easing: 'cubic-bezier(0.3, 1.4, 0.5, 1)', fill: 'backwards' }); return; }
+if (getComputedStyle(st).position === 'static') st.style.position = 'relative';
+st.style.isolation = 'isolate';
+if (!document.getElementById('hxglide')) { const ss = document.createElement('style'); ss.id = 'hxglide'; ss.textContent = '[data-sday][data-glide][aria-pressed]{background:transparent!important}'; document.head.appendChild(ss); }
+const bg = getComputedStyle(n).backgroundColor, g = document.createElement('span');
+g.setAttribute('aria-hidden', 'true'); g.setAttribute('data-dglide', '1');
+g.style.cssText = 'position: absolute; z-index: -1; pointer-events: none; border-radius: 18px; background: ' + bg + '; left: ' + o.offsetLeft + 'px; top: ' + o.offsetTop + 'px; width: ' + o.offsetWidth + 'px; height: ' + o.offsetHeight + 'px';
+st.querySelectorAll('[data-dglide]').forEach((x) => x.remove());
+st.appendChild(g); n.setAttribute('data-glide', '1');
+const an = g.animate([{ transform: 'none' }, { transform: 'translateX(' + (n.offsetLeft - o.offsetLeft) + 'px)' }], { duration: 420, easing: 'cubic-bezier(0.3, 1.2, 0.5, 1)', fill: 'forwards' });
+const done = () => { g.remove(); st.querySelectorAll('[data-glide]').forEach((x) => x.removeAttribute('data-glide')); };
+an.onfinish = done; an.oncancel = done;
+}
 stripLabel(st) {
 const first = st.querySelector('[data-sday]'), box = st.closest('section') || this._root, lab = box && box.querySelector('[data-striplab]');
 if (!first || !lab || !st.clientWidth) return;
 const i = Math.round(st.scrollLeft / st.clientWidth), wk = +first.getAttribute('data-sday') + 7 * i, n = Math.round(st.scrollWidth / st.clientWidth);
-lab.textContent = this.weekLabel(wk);
+{ const nt = this.weekLabel(wk); if (lab.textContent !== nt) { const d = lab._wk !== undefined && wk < lab._wk ? -1 : 1, an = lab._wk !== undefined && lab.animate; lab.textContent = nt; if (an) lab.animate([{ opacity: 0, transform: 'translateX(' + (d * 12) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 280, easing: 'cubic-bezier(0.25, 1, 0.5, 1)' }); } lab._wk = wk; }
 // near either end of the loaded weeks: load a fresh year centred on the week in view
 clearTimeout(this._stripT);
 if (i < 3 || i > n - 4) this._stripT = setTimeout(() => { if (this._sAnchor === wk) return; this._sAnchor = wk; this._stripWant = wk; this.hydrate(); }, 160);
@@ -571,7 +610,7 @@ if (GG && k === 'gdel') { R0.goals.splice(R0.goals.indexOf(GG), 1); R0.strat.for
 if (GG && k === 'gkind') { GG.kind = a[1] === 'bin' ? 'bin' : 'num'; return done(); }
 if (GG && k === 'gig') { GG.ig = a[1] || ''; return done(); }
 if (GG && k === 'gdone') { GG.done = GG.done ? 0 : 1; if (GG.done) this.pop('[data-gmeter]'); return done(); }
-if (GG && k === 'gstep') { const span = Math.abs((+GG.target || 0) - (+GG.start || 0)), st = span >= 5000 ? 100 : (span >= 500 ? 10 : 1); GG.cur = Math.round(((+GG.cur || 0) + st * (+a[1])) * 10) / 10; GG.curSet = 1; if (this.gPct(GG) >= 100) this.pop('[data-gmeter]'); return done(); }
+if (GG && k === 'gstep') { const nv = Math.abs(+GG.cur || 0), st = nv >= 10 ? Math.pow(10, Math.floor(Math.log10(nv)) - 1) : 1; GG.cur = Math.round(((+GG.cur || 0) + st * (+a[1])) * 10) / 10; GG.curSet = 1; if (this.gPct(GG) >= 100) this.pop('[data-gmeter]'); return done(); }
 if (k === 'gsave') { if (GG && !String(GG.t || '').trim()) GG.t = 'Untitled tangible goal'; this.closeSheets(); return done(); }
 // CHECKPOINTS
 if (GG && k === 'ckadd') { const L = this.logOf(GG); for (let i = L.length - 1; i >= 0; i--) if (L[i].draft) L.splice(i, 1); const c = { id: this.uid('c'), d: this.dayIso(0), v: GG.kind === 'bin' ? (GG.done ? 1 : 0) : (+GG.cur || 0), note: '', draft: 1 }; L.push(c); s.txt.ckCur = c.id; this.save(); this.hydrate(); this.sheet('ckedit', true); return true; }
@@ -925,8 +964,8 @@ const A = (i) => (-90 + 60 * i) * Math.PI / 180, P = (r, i) => [r * Math.cos(A(i
 const VE = o.mode === 'full' ? ' vector-effect="non-scaling-stroke"' : '', MONO = 'font-family: \'Source Code Pro\', ui-monospace, monospace';
 // the whole chart, ring included, sits on the same fixed backdrop in every mode
 let g = '';
-// the side marks start under the ring, so the backdrop and the ring line sit over their base
-if (full) [0, 180].forEach((d) => { const a = d * Math.PI / 180, c = Math.cos(a), s1 = Math.sin(a), R = (r, t) => [r * c - t * s1, r * s1 + t * c]; g += '<polygon points="' + [R(96.3, -3.6), R(104.8, 0), R(96.3, 3.6)].map((p) => p.map(F).join(',')).join(' ') + '" fill="' + AC + '"></polygon>'; });
+// the side marks are the compass squares cut in half, pointing out to each side; their base sits under the ring line
+if (full) [0, 180].forEach((d) => { const a = d * Math.PI / 180, c = Math.cos(a), s1 = Math.sin(a), R = (r, t) => [r * c - t * s1, r * s1 + t * c]; g += '<polygon points="' + [R(100, -2.83), R(102.83, 0), R(100, 2.83)].map((p) => p.map(F).join(',')).join(' ') + '" fill="' + AC + '" stroke="' + LN + '" stroke-width="0.8" stroke-linejoin="round"></polygon>'; });
 // the fixed backdrop covers the ring band only; the space between the ring and the chart follows the theme
 if (full) g += '<path d="M100.4 0A100.4 100.4 0 1 0 -100.4 0A100.4 100.4 0 1 0 100.4 0ZM' + B1 + ' 0A' + B1 + ' ' + B1 + ' 0 1 1 -' + B1 + ' 0A' + B1 + ' ' + B1 + ' 0 1 1 ' + B1 + ' 0Z" fill-rule="evenodd" fill="' + RB + '"></path>';
 g += '<circle cx="0" cy="0" r="100" fill="none" stroke="' + LN + '" stroke-width="0.8"></circle>';
@@ -963,8 +1002,8 @@ if (o.dots !== false && full) v.forEach((x, i) => { const p = P(HR * x / 110, i)
 g += '<polygon points="' + pts(HR) + '" fill="none" stroke="rgba(255, 255, 255, 0.5)" stroke-width="1" stroke-linejoin="round"' + VE + '></polygon>';
 g += '<polygon points="' + pts(HR - 2.6) + '" fill="none" stroke="' + LF + '" stroke-width="0.4"' + VE + '></polygon>';
 if (o.mode !== 'mini') {
-// a small 110 marker on each corner, and each stat's number inside its corner
-for (let i = 0; i < 6; i++) { const p = P(HR, i); g += '<g transform="translate(' + F(p[0]) + ' ' + F(p[1]) + ') rotate(' + ((60 * i) > 90 && (60 * i) < 270 ? 60 * i - 180 : 60 * i) + ')"><rect x="-5" y="-2.6" width="10" height="5.2" rx="1" fill="' + RB + '" stroke="' + LN + '" stroke-width="0.5"></rect><text x="0" y="0.2" text-anchor="middle" dominant-baseline="middle" font-size="3.8" font-weight="600" fill="' + SC + '" style="' + MONO + '">110</text></g>'; }
+// a small 110 marker on each corner; on the main chart it also holds the stat's short name, shown once the chart is pulled all the way in
+for (let i = 0; i < 6; i++) { const p = P(HR, i); g += '<g transform="translate(' + F(p[0]) + ' ' + F(p[1]) + ') rotate(' + ((60 * i) > 90 && (60 * i) < 270 ? 60 * i - 180 : 60 * i) + ')"><rect x="-5" y="-2.6" width="10" height="5.2" rx="1" fill="' + RB + '" stroke="' + LN + '" stroke-width="0.5"></rect><text x="0" y="0.2" text-anchor="middle" dominant-baseline="middle" font-size="3.8" font-weight="600" fill="' + SC + '" style="' + MONO + '"' + (full ? ' data-t110="1"' : '') + '>110</text>' + (full ? '<text data-tcode="1" x="0" y="0.2" text-anchor="middle" dominant-baseline="middle" font-size="3.8" font-weight="600" fill="' + SC + '" style="' + MONO + '">' + String((o.codes || [])[i] || '').replace(/[&<>]/g, '') + '</text>' : '') + '</g>'; }
 }
 const C1 = g; g = '';
 // each stat's rank on the ring, its name just above, both in the same grey
@@ -979,7 +1018,8 @@ g += '</g></g>';
 // the dark halo is its own layer underneath, so a glow on the number sits above it in the number's own colour
 if (full) g += '<text aria-hidden="true" x="' + F(p[0]) + '" y="' + F(p[1] + 13) + '" text-anchor="middle" dominant-baseline="middle" font-size="7.4" font-weight="600" fill="' + BG + '" stroke="' + BG + '" stroke-width="2.6" stroke-linejoin="round" style="' + MONO + '">' + Math.round(v[i]) + '</text>'
 + '<text data-rkn="' + i + '" x="' + F(p[0]) + '" y="' + F(p[1] + 13) + '" text-anchor="middle" dominant-baseline="middle" font-size="7.4" font-weight="600" fill="' + AC + '" style="' + MONO + '">' + Math.round(v[i]) + '</text>';
-if (full) { const nm = String(o.names[i] || '').toUpperCase(), ns = nm.length > 10 ? 6.6 : (nm.length > 8 ? 7.1 : 7.6); g += '<text x="' + F(p[0]) + '" y="' + F(p[1] - 16) + '" text-anchor="middle" dominant-baseline="middle" font-size="' + ns + '" font-weight="600" letter-spacing="0.5" fill="' + SC + '" stroke="' + RB + '" stroke-width="3" stroke-linejoin="round" paint-order="stroke">' + nm.replace(/[&<>]/g, '') + '</text>'; }
+// each stat's name curves along the outside of the ring, centred on its stat and always reading upright
+if (full) { const nm = String(o.names[i] || '').toUpperCase().replace(/[&<>]/g, ''), ns = nm.length > 10 ? 6.6 : (nm.length > 8 ? 7.1 : 7.6), d0 = -90 + 60 * i, top = Math.sin(d0 * Math.PI / 180) < 0, rr = top ? 105.5 : 111, a1 = (d0 + (top ? -60 : 60)) * Math.PI / 180, a2 = (d0 + (top ? 60 : -60)) * Math.PI / 180, pid = 'rnm' + i; g += '<path id="' + pid + '" d="M' + F(rr * Math.cos(a1)) + ' ' + F(rr * Math.sin(a1)) + 'A' + rr + ' ' + rr + ' 0 0 ' + (top ? 1 : 0) + ' ' + F(rr * Math.cos(a2)) + ' ' + F(rr * Math.sin(a2)) + '" fill="none"></path>' + '<text font-size="' + ns + '" font-weight="600" letter-spacing="0.9" fill="' + SC + '"><textPath href="#' + pid + '" startOffset="50%" text-anchor="middle">' + nm + '</textPath></text>'; }
 }
 const R2 = g;
 const vb = full ? '-118 -117 236 232' : '-106 -106 212 212', H = o.mode === 'full' ? 330 : (o.mode === 'board' ? 196 : 120), W = full ? Math.round(H * 236 / 232) : H;
@@ -1096,7 +1136,7 @@ o.dateTxt = (day === today ? 'Today, ' : (day === -1 ? 'Yesterday, ' : (day === 
 o.wkTxt = this.weekLabel(day); o.canPrev = base - 7 >= this.monOff(RG[0]); o.canNext = base + 7 <= RG[1];
 this.ddInit();
 const acts = [], dOk = (a, d) => !!(a.days || [1, 1, 1, 1, 1, 1, 1])[(this.dayDate(d).getDay() + 6) % 7];
-this.allIds().forEach((id) => this.ddOf(id).acts.forEach((a) => acts.push({ id: a.id, dream: id, short: a.t || 'Daily action', time: a.time || '', len: +a.len || 0, days: a.days, made: !!a.made, from: a.from || '', s: a.s || '' })));
+this.allIds().forEach((id) => this.ddOf(id).acts.forEach((a) => acts.push({ id: a.id, dream: id, short: a.t || 'Daily action', time: a.time || '', len: +a.len || 0, days: a.days, made: !!a.made, from: a.from || '', s: a.s || '', lb: a.lb || '', ic: a.ic || '', hex: a.hex || '' })));
 acts.sort((x, y) => { const mx = this.mins(x.time), my = this.mins(y.time); return (mx === null ? 9999 : mx) - (my === null ? 9999 : my); });
 const ad = this.known(s.ch.adream) ? s.ch.adream : (this.allIds()[0] || 'tri');
 o.caStart = s.txt.caTime || ''; o.caLen = s.num.caLen || 0; o.ctStart = s.txt.ctTime || ''; o.ctLen = s.num.ctLen || 0;
@@ -1135,8 +1175,12 @@ let due = 0; this.allIds().forEach((id) => this.ddOf(id).goals.forEach((g) => { 
 o.nb = { today: openA.length, todayLate: openA.some((a) => late(a.time)), stats: openT.length, statsLate: openT.some((t) => late(t.time)), hive: due, hiveLate: due > 0 }; }
 const gT = (id, lb) => { const R = this.ddOf(id), L = this.lbOf(R, lb); return L ? '\u25CF ' + L.t : this.dreamName(id); }, lbCol = (id, lb) => { const L = this.lbOf(this.ddOf(id), lb); return L ? L.c : 'var(--sec, #8E8E93)'; };
 const lenT = (n) => !n ? '' : (n < 60 ? n + ' min' : (n % 60 ? Math.floor(n / 60) + ' h ' + (n % 60) : (n / 60) + (n === 60 ? ' hour' : ' hours')));
-const actRow = (a) => ({ id: a.id, tick: 'tick:' + a.id, tmo: 'aedit:' + a.id, edit: 'aedit:' + a.id, time: a.time, len: String(a.len), t: a.short, sub: gT(a.dream, a.lb), lbc: lbCol(a.dream, a.lb), grad: this.dreamGrad(a.dream), col: this.dreamSolid(a.dream), deep: this.shade(this.dreamSolid(a.dream)), ib: this.iconBody(this.dreamIcon(a.dream)), when: [a.time || 'Any time', lenT(a.len), this.remDays(a.days)].filter(Boolean).join(' \u00b7 ') });
-o.L_acts = vis.map(actRow);
+const actRow = (a) => ({ id: a.id, tick: 'tick:' + a.id, tmo: 'aedit:' + a.id, edit: 'aedit:' + a.id, time: a.time, len: String(a.len), t: a.short, sub: this.dreamName(a.dream) + (this.lbOf(this.ddOf(a.dream), a.lb) ? ' \u00b7 \u25CF ' + this.lbOf(this.ddOf(a.dream), a.lb).t : ''), lbc: this.dreamSolid(a.dream), grad: a.hex ? this.gradOf(a.hex) : this.dreamGrad(a.dream), col: a.hex || this.dreamSolid(a.dream), deep: this.shade(a.hex || this.dreamSolid(a.dream)), ib: this.iconBody(a.ic || this.dreamIcon(a.dream)), when: [a.time || 'Any time', lenT(a.len), this.remDays(a.days)].filter(Boolean).join(' \u00b7 ') });
+o.L_acts = vis.filter((a) => a.time).map(actRow);
+this._dayA = (d, all) => acts.filter((a) => f[a.dream] && dOk(a, d) && (d < today || d >= this.fromOff(a)) && (all || a.time)).map((a) => { const sol = a.hex || this.dreamSolid(a.dream); return { id: a.id, t: a.short, time: a.time, len: a.len, col: sol, grad: a.hex ? this.gradOf(a.hex) : this.dreamGrad(a.dream), deep: this.shade(sol), ib: this.iconBody(a.ic || this.dreamIcon(a.dream)), done: on(a, acts.indexOf(a), d) }; });
+// actions with no time: just the dream's icon and the action's name in a sideways strip, filled in once done
+o.L_anyt = vis.filter((a) => !a.time).map((a) => { const sol = a.hex || this.dreamSolid(a.dream); return { id: a.id, act: 'atap:' + a.id, lbl: a.short + (a.done ? ', done' : '') + '. Double tap to ' + (a.done ? 'undo' : 'complete'), t: a.short, ib: this.iconBody(a.ic || this.dreamIcon(a.dream)), body: this.isLight() ? this.mixRgb(sol, '#FFFFFF', 0.86) : this.mixRgb(sol, '#1C1A24', 0.74), col: sol, grad: this.dreamGrad(a.dream), deep: this.shade(sol), dd: a.done ? 'flex' : 'none', tc: a.done ? 'var(--sec, #8E8E93)' : 'var(--tx, #F2F2F3)' }; });
+o.anyOn = o.L_anyt.length > 0;
 o.noActs = !vis.length;
 o.meName = (s.me.name || '').trim() || 'Add your name'; o.hasPhoto = !!s.me.photo;
 o.hasNew = s.dreams.length > 0; o.dreams = 5 + s.dreams.length;
@@ -1155,7 +1199,7 @@ this._sAnchor = ta; o.L_tdays = [];
 for (let d = tm; d <= te; d++) {
 let mk = 'transparent';
 if (d <= today) { const v = acts.filter((a) => f[a.dream] && dOk(a, d)), k = v.filter((a) => on(a, acts.indexOf(a), d)).length; mk = !v.length || !k ? 'rgba(255, 255, 255, 0.16)' : (k === v.length ? this.theme().grad : 'var(--sec, #8E8E93)'); }
-o.L_tdays.push({ d: String(d), act: 'dayo:' + d, n: String(this.dayDate(d).getDate()), w: twl[(d - tm) % 7], snap: (d - tm) % 7 ? 'none' : 'start', mk: mk, tc: d === 0 ? this.theme().accent : '', td: d === 0 ? 'true' : 'false' });
+o.L_tdays.push({ d: String(d), mini: this.svMini(this._dayA(d, 1), d), act: 'dayo:' + d, n: String(this.dayDate(d).getDate()), w: twl[(d - tm) % 7], snap: (d - tm) % 7 ? 'none' : 'start', mk: mk, tc: d === 0 ? this.theme().accent : '', td: d === 0 ? 'true' : 'false' });
 }
 }
 const FR = this.fresh(), base0 = FR ? { PHY: 0, SPD: 0, STA: 0, DSC: 0, PUR: 0, INT: 0 } : { PHY: 65, SPD: 70, STA: 75, DSC: 60, PUR: 80, INT: 67 }, earn = { PHY: 0, SPD: 0, STA: 0, DSC: 0, PUR: 0, INT: 0 }, wkd = FR ? { PHY: 0, SPD: 0, STA: 0, DSC: 0, PUR: 0, INT: 0 } : { PHY: 4, SPD: 0, STA: 3, DSC: -4, PUR: 5, INT: -2 };
@@ -1181,13 +1225,14 @@ if (te) { o.teStat = te.stat; o.tePts = Math.max(1, +te.pts || 1); o.teLen = +te
 const sk = this.statDef()[s.txt.stCur] ? s.txt.stCur : 'PHY', so = this.statOf(sk);
 o.seHead = so.name; o.seCode = so.code;
 o.cstatName = names[cstat];
-const tOn = (t, i, d) => d === 0 ? !!s.done[t.id] : (d > 0 ? false : this.pastOn(d, t.id, i + 7, t.made));
+const tOn = (t, i, d) => d === 0 ? !!s.done[t.id] : (d > 0 ? !!(this.dayLog(d) || {})[t.id] : this.pastOn(d, t.id, i + 7, t.made));
+this._dayT = (d, all) => tasks.filter((t) => (d < today || d >= this.fromOff(t)) && !!t.days[(this.dayDate(d).getDay() + 6) % 7] && (all || t.time)).map((t) => { const so = this.statOf(t.stat); return { id: t.id, t: t.t, time: t.time, len: t.len, col: so.col, grad: so.grad, deep: so.deep, code: so.code, done: tOn(t, tasks.indexOf(t), d) }; }).sort((x, y) => { const mx = this.mins(x.time), my = this.mins(y.time); return (mx === null ? 9999 : mx) - (my === null ? 9999 : my); });
 const anc = this._sAnchor ?? this.monOff(day), sm = anc - 26 * 7, se = anc + 26 * 7 + 6, wl = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 this._sAnchor = anc;
 o.L_sdays = [];
 for (let d = sm; d <= se; d++) {
 const k = d > 0 ? 0 : tasks.filter((t, i) => !t.made && tOn(t, i, d)).length, n = Math.max(1, tasks.filter((t) => !t.made).length);
-o.L_sdays.push({ d: String(d), act: 'dayo:' + d, n: String(this.dayDate(d).getDate()), w: wl[(d - sm) % 7], snap: (d - sm) % 7 ? 'none' : 'start', mk: d > 0 ? 'transparent' : (k === n ? 'var(--tx, #F2F2F3)' : (k ? 'var(--sec, #8E8E93)' : 'rgba(255, 255, 255, 0.16)')), tc: d === 0 ? this.theme().accent : '', td: d === 0 ? 'true' : 'false' });
+o.L_sdays.push({ d: String(d), mini: this.svMini(this._dayT(d, 1), d), act: 'dayo:' + d, n: String(this.dayDate(d).getDate()), w: wl[(d - sm) % 7], snap: (d - sm) % 7 ? 'none' : 'start', mk: d > 0 ? 'transparent' : (k === n ? 'var(--tx, #F2F2F3)' : (k ? 'var(--sec, #8E8E93)' : 'rgba(255, 255, 255, 0.16)')), tc: d === 0 ? this.theme().accent : '', td: d === 0 ? 'true' : 'false' });
 }
 ['PHY', 'SPD', 'STA', 'DSC', 'PUR', 'INT'].forEach((k) => { o['cs_' + k] = cstat === k; });
 o.ptsLine = '7 days in a row adds ' + cpts + ' to ' + names[cstat] + '. A missed day takes ' + Math.max(1, Math.round(cpts * 0.4)) + ' away and starts the week over.';
@@ -1400,7 +1445,7 @@ this.dreamSync(q);
 // a red dot on a tab when something there is still open or overdue
 const NB = c.nb || {};
 q('nav[aria-label="Main"] > [aria-label]').forEach((el) => {
-const l = el.getAttribute('aria-label') || '', k = /^Hive/.test(l) ? 'hive' : (/^Daily Actions/.test(l) ? 'today' : (/^Statistics/.test(l) ? 'stats' : ''));
+const l = el.getAttribute('aria-label') || '', k = /^Hive/.test(l) ? 'hive' : (/^Actions/.test(l) ? 'today' : (/^Statistics/.test(l) ? 'stats' : ''));
 if (!k) return;
 let b = null;
 for (let i = 0; i < el.children.length; i++) if (el.children[i].hasAttribute('data-nbadge')) b = el.children[i];
@@ -1423,10 +1468,10 @@ const sp = e.firstElementChild; if (sp) { sp.style.fontSize = big ? '15px' : '11
 });
 // the radar charts and the total badge
 q('[data-radar2]').forEach((h) => {
-const mode = h.getAttribute('data-radar2'), names = ['PHY', 'SPD', 'STA', 'DSC', 'PUR', 'INT'].map((k) => this.statOf(k).name), sig = JSON.stringify([mode, c.vals, c.parts, c.ranks, names, s.ch.hex, s.ch.dots, this.theme().accent, this.statCol()]);
+const mode = h.getAttribute('data-radar2'), names = ['PHY', 'SPD', 'STA', 'DSC', 'PUR', 'INT'].map((k) => this.statOf(k).name), sig = JSON.stringify([mode, c.vals, c.parts, c.ranks, names, s.ch.hex, s.ch.dots, this.theme().accent, this.statCol(), ['PHY', 'SPD', 'STA', 'DSC', 'PUR', 'INT'].map((k) => this.statOf(k).code)]);
 if (h._sig === sig) return;
 h._sig = sig;
-const opts = { ranks: c.ranks, parts: c.parts, names: names, cols: ['PHY', 'SPD', 'STA', 'DSC', 'PUR', 'INT'].map((k) => this.statOf(k).col), mode: mode, style: s.ch.hex || 'Filled', dots: s.ch.dots !== '0', acc: this.theme().accent };
+const opts = { ranks: c.ranks, parts: c.parts, names: names, codes: ['PHY', 'SPD', 'STA', 'DSC', 'PUR', 'INT'].map((k) => this.statOf(k).code), cols: ['PHY', 'SPD', 'STA', 'DSC', 'PUR', 'INT'].map((k) => this.statOf(k).col), mode: mode, style: s.ch.hex || 'Filled', dots: s.ch.dots !== '0', acc: this.theme().accent };
 const draw = (vals) => { h.innerHTML = this.radarSVG(Object.assign({}, opts, { vals: vals, ranks: vals.map((x) => this.rankOf(x)) })); if (mode === 'full' && (this._pullP ?? 0) < 0) this.pullSet(this._pullP, false); };
 // where the chart was last time: this visit's last frame, or for the main chart what was on screen when you last looked
 const seen = mode === 'full' ? String(s.txt.vSeen || '').split(',').filter((x) => x !== '').map(Number) : [];
@@ -1468,12 +1513,13 @@ q('[data-tlist]').forEach((ul) => {
 Array.prototype.slice.call(ul.children).forEach((r) => { const m = this.mins(r.getAttribute('data-start')); r.style.order = m === null ? 2000 : m; });
 const rows = Array.prototype.slice.call(ul.children).filter((r) => r.style.display !== 'none').sort((x, y) => +x.style.order - +y.style.order);
 rows.forEach((r, i) => { const u = r.querySelector('[data-tlu]'), d = r.querySelector('[data-tld]'); if (u) u.style.visibility = i ? 'visible' : 'hidden'; if (d) d.style.visibility = i < rows.length - 1 ? 'visible' : 'hidden'; });
-const rgb = (r) => { const h = r && r.querySelector('[data-cap]'); if (!h) return null; const cs = getComputedStyle(h), m = ((cs.backgroundImage || '') + ' ' + (cs.backgroundColor || '')).match(/rgba?\([^)]*\)/g); const ok = (m || []).filter((x) => !/,\s*0\)$/.test(x)); const v = ok.length > 1 ? ok[1] : ok[0]; return v ? v.match(/[\d.]+/g).slice(0, 3).map(Number) : null; };
+const rgb = (r) => { const h = r && r.querySelector('[data-cap]'); if (!h) return null; const cs = getComputedStyle(h), m = (h.getAttribute('data-bg0') || ((cs.backgroundImage || '') + ' ' + (cs.backgroundColor || ''))).match(/rgba?\([^)]*\)/g); const ok = (m || []).filter((x) => !/,\s*0\)$/.test(x)); const v = ok.length > 1 ? ok[1] : ok[0]; return v ? v.match(/[\d.]+/g).slice(0, 3).map(Number) : null; };
 const css = (c) => 'rgb(' + c.map((v) => Math.round(v)).join(', ') + ')', mid = (a, b) => a.map((v, j) => (v + b[j]) / 2);
 const cols = rows.map(rgb);
 const paint = (e, a, b) => { if (!e || !a || !b) return; e.style.borderLeft = '0'; e.style.width = '2px'; e.style.opacity = '0.9'; e.style.background = 'linear-gradient(to bottom, ' + css(a) + ', ' + css(b) + ')'; const mk = 'repeating-linear-gradient(to bottom, #000 0 2px, transparent 2px 5px)'; e.style.webkitMaskImage = mk; e.style.maskImage = mk; };
 rows.forEach((r, i) => { const c = cols[i]; if (!c) return; if (i) paint(r.querySelector('[data-tlu]'), mid(cols[i - 1] || c, c), c); if (i < rows.length - 1) paint(r.querySelector('[data-tld]'), c, mid(c, cols[i + 1] || c)); });
 });
+this.svLive();
 const rc = this.remCur();
 if (rc) {
 q('[data-remf]').forEach((e) => { const v = rc[e.getAttribute('data-remf')] ?? ''; if (document.activeElement !== e && e.value !== v) e.value = v; });
@@ -1535,9 +1581,995 @@ this._capF = this._capF || {};
 q('[data-capt]').forEach((e) => { const r = e.closest('[data-row]'), id = r && r.getAttribute('data-row'), now = e.style.clipPath; if (!id) return; const was = this._capF[id]; if (!e._capA) { e._capA = 1; if (was && was !== now) { e.style.transition = 'none'; e.style.clipPath = was; void e.offsetWidth; e.style.transition = 'clip-path 0.5s ease'; e.style.clipPath = now; } } this._capF[id] = now; });
 this.pkSync();
 }
+// the little (i) buttons open their own explanation over a dimmed screen; any tap closes it
+infoInit(root) {
+root.addEventListener('click', (e) => {
+const a = e.target && e.target.closest ? e.target.closest('a[href*="#faq-"]') : null;
+if (!a || !root.contains(a) || !/^About /.test(a.getAttribute('aria-label') || '')) return;
+e.preventDefault(); e.stopPropagation();
+this.infoOpen(a.getAttribute('aria-label').slice(6).toLowerCase());
+}, true);
+}
+infoOpen(key) {
+const root = this._root; if (!root) return;
+const old = root.querySelector('[data-infov]'); if (old) old.remove();
+const th = this.theme(), AC = th.accent, G = th.grad, MONO = "font-family: 'Source Code Pro', ui-monospace, monospace";
+const box = (h) => '<div style="margin-top: 14px; border-radius: 14px; background: var(--card2, rgba(255, 255, 255, 0.08)); padding: 12px">' + h + '</div>';
+const bar = (f) => '<div style="position: relative; height: 8px; border-radius: 4px; background: var(--card, rgba(255, 255, 255, 0.06)); overflow: hidden"><div style="position: absolute; left: 0; top: 0; bottom: 0; width: ' + (f * 100).toFixed(1) + '%; border-radius: 4px; background: ' + G + '"></div></div>';
+const row = (l, r) => '<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px"><span style="font-size: 14px; font-weight: 700; color: var(--tx, #F2F2F3)">' + l + '</span>' + (r ? '<span style="' + MONO + '; font-size: 12px; font-weight: 700; color: ' + AC + '">' + r + '</span>' : '') + '</div>';
+const days = (on, done) => '<div style="display: flex; gap: 4px; margin-top: 10px">' + 'MTWTFSS'.split('').map((d, i) => '<span style="flex: 1; height: 24px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; ' + (done.includes(i) ? 'background: ' + G + '; color: #0B0B12' : (on.includes(i) ? 'box-shadow: inset 0 0 0 1.5px var(--line, rgba(255, 255, 255, 0.13)); color: var(--tx, #F2F2F3)' : 'color: var(--sec, #8E8E93); opacity: 0.5')) + '">' + d + '</span>').join('') + '</div>';
+const T = {
+'system check': ['System check', 'Each dream checks itself for six gaps: no vision, no tangible goal, no strategy, no daily actions, a goal that can&rsquo;t be measured, and a checkpoint that&rsquo;s due. Clear them and the dream has everything it needs.', box(['Vision written', 'A tangible goal', 'A strategy', 'Daily actions', 'Goals can be measured'].map((t) => '<div style="display: flex; align-items: center; gap: 8px; min-height: 24px; font-size: 13px; color: var(--tx, #F2F2F3)"><span style="color: ' + AC + '">&#10003;</span>' + t + '</div>').join('') + '<div style="display: flex; align-items: center; gap: 8px; min-height: 24px; font-size: 13px; color: #FF9F0A"><span>!</span>Checkpoint due</div>')],
+'tangible goals': ['Tangible goals', 'Measurable proof the dream has come true: a number with a start, a target and a unit, or a simple yes/no. A dream can have several.', box(row('Sub 15% body fat', '18% now') + '<div style="margin-top: 8px">' + bar(4 / 7) + '</div>')],
+'progress': ['Progress', 'How far this tangible goal has moved from its start towards its target. A dream&rsquo;s hexagon on the hive fills from its tangible goals&rsquo; progress.', box(row('22% down to 18%, target 15%', '57%') + '<div style="margin-top: 8px">' + bar(4 / 7) + '</div>')],
+'milestones': ['Milestones', 'Smaller goals on the way to a tangible goal, each one a step up to the next. Numbers are reached as your progress passes them; yes/no ones you tick off.', box('<div style="display: flex; gap: 4px">' + [['20%', 1], ['18%', 1], ['16%', 0], ['15%', 0]].map((m) => '<div style="flex: 1; display: flex; flex-direction: column; gap: 5px"><span style="height: 8px; border-radius: 4px; background: ' + (m[1] ? G : 'var(--card, rgba(255, 255, 255, 0.06))') + '"></span><span style="font-size: 11px; font-weight: 600; color: ' + (m[1] ? 'var(--tx, #F2F2F3)' : 'var(--sec, #8E8E93)') + '">' + (m[1] ? '&#10003; ' : '') + m[0] + '</span></div>').join('') + '</div>')],
+'strategies': ['Strategies', 'Detailed plans that make your tasks efficient: how, when and where you&rsquo;ll do them so no effort is wasted. Daily actions are the tasks; a strategy is the method behind them.', box('<div style="font-size: 13.5px; line-height: 1.45; color: var(--tx, #F2F2F3)">Meal plan: 2,200 kcal and 180 g protein a day, meals prepped on Sunday. Training plan: push, pull, legs, 4 days a week, adding weight each week.</div>')],
+'daily actions': ['Daily actions', 'The small, repeatable tasks you tick off, on the days you choose. Dreams in focus put theirs on the Actions tab.', box(row('Gym session', '1hr') + days([0, 1, 3, 4], [0, 1]) + '<div style="height: 10px"></div>' + row('Hit 10k steps', 'Daily'))],
+'checkpoints': ['Checkpoints', 'Regular check-ins on a tangible goal, as often as you choose. Each one logs where it is now and how you&rsquo;ll adjust the strategy.', box('<div style="font-size: 12px; font-weight: 700; color: var(--tx, #F2F2F3); margin-bottom: 4px">Every 2 weeks</div>' + [['1 Nov', '20%', 'On track'], ['15 Nov', '18%', 'Add 2k steps']].map((c) => '<div style="display: flex; align-items: center; gap: 10px; min-height: 26px"><span style="width: 7px; height: 7px; border-radius: 4px; background: ' + AC + '"></span><span style="width: 46px; ' + MONO + '; font-size: 11px; color: var(--sec, #8E8E93)">' + c[0] + '</span><span style="width: 44px; ' + MONO + '; font-size: 12px; font-weight: 700; color: var(--tx, #F2F2F3)">' + c[1] + '</span><span style="font-size: 12px; color: var(--sec, #8E8E93)">' + c[2] + '</span></div>').join(''))]
+};
+const c = T[key]; if (!c) return;
+const ov = document.createElement('div');
+ov.setAttribute('data-infov', key);
+ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', c[0]);
+ov.style.cssText = 'position: absolute; left: 0; top: 0; width: 390px; height: var(--appH, 844px); z-index: 200; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0); transition: background 0.22s ease';
+ov.innerHTML = '<div data-infobox="1" style="width: 326px; box-sizing: border-box; border-radius: 22px; background: var(--sheet, #1A1A22); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45); padding: 18px 18px 16px; opacity: 0; transform: scale(0.94); transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.2, 0.85, 0.25, 1)">'
++ '<div style="display: flex; align-items: center; gap: 8px"><span style="color: ' + AC + '; display: flex"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"></path><path d="M12 9h.01"></path><path d="M11 12h1v4h1"></path></svg></span>'
++ '<span style="font-size: 17px; font-weight: 700; color: var(--tx, #F2F2F3)">' + c[0] + '</span></div>'
++ '<div style="margin-top: 8px; font-size: 14px; line-height: 1.5; color: var(--sec, #8E8E93)">' + c[1] + '</div>' + c[2]
++ '<div style="margin-top: 12px; font-size: 11px; color: var(--sec, #8E8E93); text-align: center; opacity: 0.8">Tap anywhere to close</div></div>';
+root.appendChild(ov);
+const bx = ov.querySelector('[data-infobox]');
+const close = (e) => { if (e) { e.preventDefault(); e.stopPropagation(); } ov.style.background = 'rgba(0, 0, 0, 0)'; bx.style.opacity = '0'; bx.style.transform = 'scale(0.96)'; setTimeout(() => ov.remove(), 220); };
+ov.addEventListener('click', close);
+requestAnimationFrame(() => requestAnimationFrame(() => { ov.style.background = 'rgba(0, 0, 0, 0.55)'; bx.style.opacity = '1'; bx.style.transform = 'none'; }));
+}
+// the hive's focus pill opens like the iPhone Focus menu: the screen blurs, the dreams spring out of the pill as glass capsules, tap one to switch its focus, tap anywhere else to fold them back in
+fmInit(root) {
+root.addEventListener('click', (e) => {
+const b = e.target && e.target.closest ? e.target.closest('[aria-label="Choose which dreams you are tracking"]') : null;
+if (!b || !root.contains(b)) return;
+e.preventDefault(); e.stopPropagation();
+this.fmOpen(b);
+}, true);
+}
+fmOpen(bean) {
+const root = this._root; if (!root || root.querySelector('[data-fmov]')) return;
+const k = (root.getBoundingClientRect().width || 390) / 390;
+const rr = root.getBoundingClientRect(), br = bean.getBoundingClientRect();
+const bx = (br.left - rr.left + br.width / 2) / k, by = (br.top - rr.top + br.height / 2) / k;
+const ids = this.allIds();
+const hexOf = (id) => { const m = String(this.dreamGrad(id)).match(/#[0-9a-fA-F]{6}/); return m ? m[0] : this.theme().accent; };
+const sub = (id, on) => { const n = (this.ddOf(id).acts || []).length; return (on ? 'In focus · ' : '') + n + (n === 1 ? ' action' : ' actions'); };
+const SPR = 'cubic-bezier(0.3, 1.32, 0.42, 1)';
+const ov = document.createElement('div');
+ov.setAttribute('data-fmov', '1'); ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Focus');
+ov.style.cssText = 'position: absolute; left: 0; top: 0; width: 390px; height: var(--appH, 844px); z-index: 200; overflow: hidden';
+const pill = (id) => {
+const on = !!this.store().focus[id], hx = hexOf(id);
+return '<button type="button" data-fmp="' + id + '" aria-pressed="' + (on ? 'true' : 'false') + '" style="position: relative; width: 330px; height: 66px; flex: none; box-sizing: border-box; border-radius: 33px; padding: 0 20px; border: 0; background: transparent; font-family: inherit; color: #FFFFFF; display: flex; align-items: center; gap: 12px; opacity: 0; -webkit-tap-highlight-color: transparent; --fmc: ' + hx + '">'
++ '<span data-fmbg="1" aria-hidden="true" style="position: absolute; inset: 0; border-radius: 33px; pointer-events: none"></span>'
++ '<span data-fmi="1" style="position: relative; width: 28px; height: 28px; flex: none; display: flex; align-items: center; justify-content: center; transition: color 0.25s ease"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + this.iconBody(this.dreamIcon(id)) + '</svg></span>'
++ '<span style="position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; padding-right: 40px">'
++ '<span style="max-width: 100%; font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">' + String(this.dreamName(id) || 'Dream').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</span>'
++ '<span data-fms="1" style="font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, 0.72); white-space: nowrap">' + sub(id, on) + '</span></span></button>';
+};
+ov.innerHTML = '<div data-fmblur="1" style="position: absolute; inset: 0; background: rgba(0, 0, 0, 0.34); -webkit-backdrop-filter: blur(26px) saturate(1.5); backdrop-filter: blur(26px) saturate(1.5); opacity: 0; transition: opacity 0.32s ease"></div>'
++ '<div data-fmlist="1" class="noscr" style="position: absolute; left: 0; right: 0; top: 70px; bottom: 150px; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 12px 0"><div style="flex: 1 0 0"></div>'
++ (ids.length ? ids.map(pill).join('') : '<div data-fmp="" style="width: 330px; height: 66px; flex: none; border-radius: 33px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, 0.8); opacity: 0; background: rgba(255, 255, 255, 0.1); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18)">No dreams yet</div>')
++ '<div style="flex: 1 0 0"></div></div>';
+root.appendChild(ov);
+const paint = (p) => {
+const on = p.getAttribute('aria-pressed') === 'true', bg = p.querySelector('[data-fmbg]'), ic = p.querySelector('[data-fmi]');
+bg.style.background = on ? 'linear-gradient(rgba(14, 14, 20, 0.5), rgba(14, 14, 20, 0.5)) padding-box, linear-gradient(100deg, var(--fmc), color-mix(in srgb, var(--fmc) 30%, rgba(255, 255, 255, 0.5)) 55%, var(--fmc)) border-box' : 'rgba(255, 255, 255, 0.1)';
+bg.style.border = on ? '1.5px solid transparent' : '0';
+bg.style.boxShadow = on ? 'inset 0 0 22px color-mix(in srgb, var(--fmc) 45%, transparent), 0 0 16px color-mix(in srgb, var(--fmc) 30%, transparent)' : 'inset 0 0 0 1px rgba(255, 255, 255, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.12)';
+ic.style.color = on ? 'var(--fmc)' : '#FFFFFF';
+};
+const ps = [...ov.querySelectorAll('[data-fmp]')];
+ps.forEach((p) => { if (p.tagName === 'BUTTON') paint(p); });
+// start every capsule squeezed into the pill, then spring each one out, the nearest first
+const from = (p) => { const r = p.getBoundingClientRect(); const cx = (r.left - rr.left + r.width / 2) / k, cy = (r.top - rr.top + r.height / 2) / k; return 'translate(' + (bx - cx).toFixed(1) + 'px, ' + (by - cy).toFixed(1) + 'px) scale(0.36, 0.5)'; };
+ps.forEach((p) => { p.style.transition = 'none'; p.style.transform = from(p); });
+bean.style.transition = 'opacity 0.18s ease, transform 0.3s ' + SPR; 
+const n = ps.length;
+requestAnimationFrame(() => requestAnimationFrame(() => {
+ov.querySelector('[data-fmblur]').style.opacity = '1';
+bean.style.opacity = '0'; bean.style.transform = 'scale(1.08)';
+ps.forEach((p, i) => { const d = (n - 1 - i) * 32; p.style.transition = 'transform 0.56s ' + SPR + ' ' + d + 'ms, opacity 0.2s ease ' + d + 'ms'; p.style.transform = 'none'; p.style.opacity = '1'; });
+}));
+setTimeout(() => { ps.forEach((p) => { p.style.transition = 'transform 0.22s ' + SPR; }); ov._ready = 1; }, 600 + n * 32);
+// press down like the phone: the capsule gives a little under the finger
+ov.addEventListener('pointerdown', (e) => { const p = e.target.closest && e.target.closest('button[data-fmp]'); if (p && ov._ready) p.style.transform = 'scale(0.95)'; });
+const up = () => { if (ov._ready) ps.forEach((p) => { p.style.transform = 'none'; }); };
+ov.addEventListener('pointerup', up); ov.addEventListener('pointercancel', up); ov.addEventListener('pointerleave', up);
+const close = () => {
+if (ov._closing) return; ov._closing = 1;
+ov.querySelector('[data-fmblur]').style.opacity = '0';
+ps.forEach((p, i) => { const d = i * 18; p.style.transition = 'transform 0.3s cubic-bezier(0.5, 0, 0.75, 0.4) ' + d + 'ms, opacity 0.22s ease ' + (d + 80) + 'ms'; p.style.transform = from(p); p.style.opacity = '0'; });
+setTimeout(() => { bean.style.opacity = '1'; bean.style.transform = 'none'; }, 160);
+setTimeout(() => { ov.remove(); bean.style.transition = ''; bean.style.transform = ''; bean.style.opacity = ''; }, 340 + n * 18);
+};
+ov.addEventListener('click', (e) => {
+e.preventDefault(); e.stopPropagation();
+const p = e.target.closest && e.target.closest('button[data-fmp]');
+if (!p) { close(); return; }
+const id = p.getAttribute('data-fmp'), s = this.store();
+s.focus[id] = s.focus[id] ? 0 : 1;
+const on = !!s.focus[id];
+p.setAttribute('aria-pressed', on ? 'true' : 'false'); paint(p);
+p.querySelector('[data-fms]').textContent = sub(id, on);
+try { if (navigator.vibrate) navigator.vibrate(10); } catch (err) {}
+this.save(); this.hydrate();
+});
+}
+// ===== planner motion (after the Structured video): live timeline, free-time hints, completion burst, mini week, month calendar, pinch week view, stepped add =====
+svIco(d, n, w) { return '<svg width="' + n + '" height="' + n + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (w || 2) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"></path></svg>'; }
+svDur(n) { n = Math.max(0, Math.round(+n || 0)); if (n < 60) return n + 'm'; const h = Math.floor(n / 60), m = n % 60; return m === 30 ? (h + 0.5) + 'h' : (m ? h + 'h ' + m + 'm' : h + 'h'); }
+svLenTxt(n) { n = +n || 0; return n < 60 ? n + ' min' : (n % 60 ? Math.floor(n / 60) + ' hr ' + (n % 60) + ' min' : (n / 60) + ' hr'); }
+svReveal(el, noPull) {
+// scroll the panel (never the page) so a row sits in the middle of what's showing
+const root = this._root, pan = el && el.closest('[data-pull]'); if (!root || !pan) return;
+root.scrollTop = 0; root.scrollLeft = 0;
+const k = this.svK(), r = el.getBoundingClientRect(), pr = pan.getBoundingClientRect(), vis = Math.min(pr.bottom, window.innerHeight || pr.bottom), mid = (Math.max(pr.top, 0) + vis) / 2;
+pan.scrollTop = Math.max(0, pan.scrollTop + (r.top + r.height / 2 - mid) / k);
+// still hidden under the half-open sheet: open it fully, then scroll again
+const r2 = el.getBoundingClientRect(), rb = root.getBoundingClientRect().bottom - 110 * k;
+if (!noPull && r2.bottom > rb && (this._pullP ?? 0) < 0.99 && pan.hasAttribute('data-pull')) { this.pullSet(1, true); setTimeout(() => this.svReveal(el, 1), 420); return 460; }
+return 0;
+}
+svK() { const r = this._root; return r ? ((r.getBoundingClientRect().width || 390) / 390) : 1; }
+svAct(cmd) { if (!this._root) return; const b = document.createElement('button'); b.setAttribute('data-act', cmd); b.style.display = 'none'; this._root.appendChild(b); b.click(); b.remove(); }
+svMini(items, d) {
+// the day's tasks as a little row of hexagons: filled in their colour once done, hollow until then
+if (!items.length) return '<svg width="9" height="10" viewBox="0 0 8.66 10" aria-hidden="true"><path d="M4.33 0L8.66 2.5L8.66 7.5L4.33 10L0 7.5L0 2.5Z" fill="rgba(255, 255, 255, 0.16)"></path></svg>';
+const L = items.slice(0, 6), stp = 6.4, w = 8.66 + stp * (L.length - 1), f = (v) => v.toFixed(2);
+let p = '';
+L.forEach((it, i) => { const x = i * stp, dd = 'M' + f(x + 4.33) + ' 0.7L' + f(x + 7.96) + ' 2.8L' + f(x + 7.96) + ' 7.2L' + f(x + 4.33) + ' 9.3L' + f(x + 0.7) + ' 7.2L' + f(x + 0.7) + ' 2.8Z'; p += it.done ? '<path d="' + dd + '" fill="' + it.col + '" stroke="' + it.col + '" stroke-width="1.2" stroke-linejoin="round"></path>' : '<path d="' + dd + '" fill="#16141C" stroke="' + it.col + '" stroke-width="1.3" stroke-linejoin="round"' + (d > 0 ? ' opacity="0.6"' : '') + '></path>'; });
+return '<svg width="' + f(w) + '" height="10" viewBox="0 0 ' + f(w) + ' 10" aria-hidden="true" style="overflow: visible">' + p + '</svg>';
+}
+svInit(root) {
+if (!this._svT) this._svT = setInterval(() => { try { this.svLive(); } catch (e) {} }, 30000);
+const gi = root.querySelector('[data-ginfo]'), gp = root.querySelector('[data-pull]');
+if (gi && gp && window.MutationObserver) { const t0 = Date.now(), upd = () => { const pp = this._pullP ?? 0, lo = this.pullMin(); gi.style.opacity = String(Date.now() - t0 > 300 && pp < -0.01 && lo < 0 ? Math.max(0, Math.min(1, pp / lo * 1.4 - 0.15)) : 0); const gf = root.querySelector('[data-gflow]'); if (gf) gf.style.opacity = String(pp < -0.01 && lo < 0 ? Math.max(0, 1 - pp / lo * 4) : 1); }; new MutationObserver(upd).observe(gp, { attributes: true, attributeFilter: ['style'] }); upd(); setTimeout(upd, 320); }
+root.addEventListener('click', (e) => {
+const t = e.target && e.target.closest ? e.target : null; if (!t) return;
+const g = t.closest('[data-gapadd]');
+if (g && root.contains(g)) { e.preventDefault(); e.stopPropagation(); const v = g.getAttribute('data-gapadd').split('|'); this.sfOpen(v[2] === 't' ? 'task' : 'act', { time: v[0], len: +v[1] }); return; }
+const dl = t.closest('[data-act="adel"], [data-act="tdel"], [data-act="sdel"], [data-act="mldel"], [data-act="ckdel"], [data-act="remdel"], [data-act^="lbdel:"], [data-act="ddel"], [data-act="gdelq"], [data-act="phrm"], [data-act="reset"]');
+if (dl && root.contains(dl) && !dl._ok) {
+e.preventDefault(); e.stopPropagation();
+const a = dl.getAttribute('data-act');
+const T2 = a === 'phrm' ? ['Remove your photo?', 'You can choose another any time.', 'Remove'] : (a === 'reset' ? ['Erase everything?', 'All your dreams, actions, stats and history are deleted from this phone. This can\u2019t be undone.', 'Erase'] : ['Delete ' + this.svDelName(a) + '?', a === 'ddel' ? 'Its tangible goals, strategies and actions go with it. This can\u2019t be undone.' : 'This can\u2019t be undone.', 'Delete']);
+this.svConfirm(T2[0], T2[1], T2[2], () => { if (a === 'ddel') this.svAct('ddelok'); else if (a === 'gdelq') this.svAct('gdel'); else { dl._ok = 1; dl.click(); dl._ok = 0; } });
+return;
+}
+const lc = t.closest('[data-act^="lbcol:"]');
+if (lc && root.contains(lc)) { e.preventDefault(); e.stopPropagation(); const lid = lc.getAttribute('data-act').slice(6), RL = this.ddOf(this.lbDream()), L = this.lbOf(RL, lid); if (L) this.svPick({ icons: false, presets: this.LBC(), hex: L.c, onPick: (k, hx) => { if (hx) { L.c = hx; this.save(); this.hydrate(); } } }); return; }
+const sd = t.closest('[data-act="sadd"]');
+if (sd && root.contains(sd)) { e.preventDefault(); e.stopPropagation(); this.sfOpen('strat', { dream: this.curId() }); return; }
+const ad = t.closest('[data-act="aadd"]');
+if (ad && root.contains(ad)) { e.preventDefault(); e.stopPropagation(); this.sfOpen('act', { dream: this.curId() }); return; }
+const lb = t.closest('[data-striplab]');
+if (lb && root.contains(lb) && !root.querySelector('[data-sfov]')) { e.preventDefault(); e.stopPropagation(); this.svCal(); }
+}, true);
+// pinch the timeline in for the week, out for the day
+let np = 0;
+root.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') np++; }, true);
+const pu = (e) => { if (e.pointerType === 'touch') np = Math.max(0, np - 1); };
+root.addEventListener('pointerup', pu, true); root.addEventListener('pointercancel', pu, true);
+root.addEventListener('pointermove', (e) => { if (np >= 2 && this._pz) e.stopPropagation(); }, true);
+const host = (el) => { const w = el && el.closest && el.closest('[data-wkov]'); if (w) return w; const p = el && el.closest && el.closest('[data-pull]'); return p && p.querySelector('ul[data-tlist][data-list]') ? p : null; };
+const dist = (T) => Math.hypot(T[0].clientX - T[1].clientX, T[0].clientY - T[1].clientY);
+root.addEventListener('touchstart', (e) => { if (e.touches.length === 2 && (host(e.touches[0].target) || host(e.touches[1].target)) && !root.querySelector('[data-sfov]')) this._pz = { d0: dist(e.touches) || 1, wk: !!root.querySelector('[data-wkov]'), done: 0 }; }, { passive: true, capture: true });
+root.addEventListener('touchmove', (e) => {
+const z = this._pz; if (!z || e.touches.length !== 2) return;
+if (e.cancelable) e.preventDefault();
+const sc = dist(e.touches) / z.d0, ul = root.querySelector('ul[data-tlist][data-list]');
+if (!z.wk && !z.done && ul) { ul.style.transition = 'none'; ul.style.transformOrigin = '50% 0'; ul.style.transform = 'scale(' + Math.max(0.84, Math.min(1, sc)).toFixed(3) + ')'; }
+if (!z.wk && !z.done && sc < 0.8) { z.done = 1; this.svWeekOpen(); }
+if (z.wk && !z.done && sc > 1.22) { z.done = 1; this.svWeekClose(); }
+}, { passive: false, capture: true });
+const te = (e) => { if (e.touches.length < 2 && this._pz) { this._pz = null; const ul = root.querySelector('ul[data-tlist][data-list]'); if (ul && ul.style.transform) { ul.style.transition = 'transform 0.3s cubic-bezier(0.3, 1.3, 0.5, 1)'; ul.style.transform = ''; } } };
+root.addEventListener('touchend', te, true); root.addEventListener('touchcancel', te, true);
+root.addEventListener('gesturestart', (e) => { if (host(e.target)) e.preventDefault(); });
+// trackpad pinch on a computer arrives as ctrl + wheel
+root.addEventListener('wheel', (e) => {
+if (!e.ctrlKey || !host(e.target)) return; e.preventDefault();
+if (Date.now() - (this._wzT || 0) < 600) return;
+const wk = !!root.querySelector('[data-wkov]');
+if (e.deltaY > 4 && !wk) { this._wzT = Date.now(); this.svWeekOpen(); }
+if (e.deltaY < -4 && wk) { this._wzT = Date.now(); this.svWeekClose(); }
+}, { passive: false });
+}
+svLive() {
+const root = this._root; if (!root) return;
+const s = this.store(), day = s.num.doff ?? 0, now = new Date(), nm = now.getHours() * 60 + now.getMinutes();
+const msg = ['You’ll have {d} free. Anything you’d like to fit in?', 'Quick {d} for something creative.', 'Steal {d} for a coffee?', '{d} to recharge. Fit something in?'];
+root.querySelectorAll('ul[data-tlist][data-list]').forEach((ul) => {
+const isA = ul.getAttribute('data-list') === 'acts';
+ul.querySelectorAll(':scope > li[data-gap]').forEach((g) => g.remove());
+const rows = Array.prototype.slice.call(ul.children).filter((r) => r.hasAttribute('data-clone') && r.style.display !== 'none' && this.mins(r.getAttribute('data-start')) !== null).sort((x, y) => this.mins(x.getAttribute('data-start')) - this.mins(y.getAttribute('data-start')));
+let gi = 0;
+rows.forEach((li, i) => {
+const st = this.mins(li.getAttribute('data-start')), len = +li.getAttribute('data-len') || 0, en = st + len;
+const on = li.querySelector('.on'), done = !!on && getComputedStyle(on).display !== 'none';
+const cap = li.querySelector('[data-cap]'), tt = li.querySelector('[data-t]'), wt = li.querySelector('[data-wt]'), g = li.querySelector('[data-tg]');
+if (tt) { tt.style.textDecoration = done ? 'line-through' : ''; tt.style.textDecorationThickness = done ? '1.5px' : ''; tt.style.color = done ? 'var(--sec, #8E8E93)' : ''; }
+const p = day < 0 ? 1 : (day > 0 ? 0 : (len ? Math.max(0, Math.min(1, (nm - st) / len)) : (nm >= st ? 1 : 0)));
+const live = day === 0 && len > 0 && nm >= st && nm < en && !done;
+if (wt) {
+const ic = wt.previousElementSibling;
+if (live) { wt.textContent = this.svDur(en - nm) + ' remaining'; wt.style.display = ''; if (ic) ic.style.display = 'none'; }
+else { const dur = len ? (len < 60 ? len + 'm' : (Math.round(len / 60 * 100) / 100) + 'hr') : ''; wt.textContent = dur; wt.style.display = dur ? '' : 'none'; if (ic) ic.style.display = ''; }
+}
+if (cap && isA) {
+if (!cap.hasAttribute('data-bg0')) { cap.setAttribute('data-bg0', cap.style.background); cap.setAttribute('data-c0', cap.style.color); }
+const bg0 = cap.getAttribute('data-bg0'), c0 = cap.getAttribute('data-c0'), col = li.getAttribute('data-col') || 'var(--sec, #8E8E93)', pale = this.mixRgb(col, '#1C1A24', 0.74);
+if (done || p >= 1) { cap.style.background = bg0; cap.style.color = c0; }
+else if (p <= 0) { cap.style.background = pale; cap.style.color = col; }
+else { const q = (p * 100).toFixed(1); cap.style.background = 'linear-gradient(180deg, rgba(0, 0, 0, 0) calc(' + q + '% - 6px), ' + pale + ' calc(' + q + '% + 6px)), ' + bg0; cap.style.color = c0; }
+}
+if (g) {
+let nw = g.querySelector('[data-tnow]');
+const gs = g.querySelector('[data-tgs]'), ge = g.querySelector('[data-tge]'), h = parseFloat(g.style.height) || 50.8;
+if (live) {
+if (!nw) { nw = document.createElement('span'); nw.setAttribute('data-tnow', '1'); nw.style.cssText = 'position: absolute; right: 0; font-weight: 700; color: var(--tx, #F2F2F3)'; g.style.position = 'relative'; g.appendChild(nw); }
+nw.textContent = this.hhmm(nm); nw.style.top = Math.max(0, p * h - 7).toFixed(1) + 'px';
+if (gs) gs.style.visibility = p * h < 18 ? 'hidden' : ''; if (ge) ge.style.visibility = (1 - p) * h < 18 ? 'hidden' : '';
+} else { if (nw) nw.remove(); if (gs) gs.style.visibility = ''; if (ge) ge.style.visibility = ''; }
+}
+// a free stretch before the next one gets a nudge to fill it
+const nx = rows[i + 1];
+if (nx && day >= 0) {
+const ns = this.mins(nx.getAttribute('data-start')), gap = ns - en;
+if (gap >= 30 && !(day === 0 && ns <= nm)) {
+const from = day === 0 ? Math.max(en, Math.ceil(nm / 5) * 5) : en, free = ns - from;
+if (free >= 30) {
+const d = '<b style="font-weight: 600; color: ' + this.theme().accent + '">' + this.svDur(free) + '</b>';
+const li2 = document.createElement('li');
+li2.setAttribute('data-gap', '1'); li2.setAttribute('data-start', nx.getAttribute('data-start'));
+li2.style.cssText = 'display: flex; align-items: stretch; gap: 12px; min-height: 58px; order: ' + ns;
+li2.innerHTML = '<span style="width: 34px; flex: none"></span><span style="position: relative; width: 44px; flex: none"><span aria-hidden="true" style="position: absolute; left: 21px; top: 0; bottom: 0; width: 2px; background: var(--sec, #8E8E93); opacity: 0.4; -webkit-mask-image: repeating-linear-gradient(to bottom, #000 0 2px, transparent 2px 5px); mask-image: repeating-linear-gradient(to bottom, #000 0 2px, transparent 2px 5px)"></span></span>'
++ '<button type="button" data-gapadd="' + this.hhmm(from) + '|' + Math.min(60, free) + '|' + (isA ? 'a' : 't') + '" style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; border: 0; padding: 6px 0; background: transparent; font-family: inherit; font-size: 13px; line-height: 1.35; text-align: left; color: var(--sec, #8E8E93); -webkit-tap-highlight-color: transparent">'
++ '<span style="flex: none; display: flex">' + this.svIco('M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 7v5l3 3', 14, 2) + '</span><span>' + msg[gi % msg.length].replace('{d}', d) + '</span></button>';
+gi++;
+ul.insertBefore(li2, nx);
+}
+}
+}
+});
+});
+}
+svBurst(id) {
+const li = this._root && this._root.querySelector('[data-row="' + id + '"]'); if (!li) return;
+const b = li.querySelector('[data-act^="tick:"]'), on = b && b.querySelector('.on'); if (!b) return;
+const col = li.getAttribute('data-col') || this.theme().accent;
+b.style.position = 'relative'; b.style.overflow = 'visible';
+if (on && on.animate) on.animate([{ transform: 'scale(0.55)' }, { transform: 'scale(1.16)', offset: 0.55 }, { transform: 'scale(1)' }], { duration: 420, easing: 'cubic-bezier(0.3, 1.2, 0.5, 1)' });
+const box = document.createElement('span'); box.setAttribute('aria-hidden', 'true');
+box.style.cssText = 'position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none';
+const ring = document.createElement('span');
+ring.style.cssText = 'position: absolute; left: -15px; top: -15px; width: 30px; height: 30px; box-sizing: border-box; border-radius: 15px; border: 2px solid ' + col;
+box.appendChild(ring);
+if (ring.animate) ring.animate([{ transform: 'scale(0.7)', opacity: 0.9 }, { transform: 'scale(1.55)', opacity: 0 }], { duration: 420, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)', fill: 'forwards' });
+for (let i = 0; i < 12; i++) {
+const a = i / 12 * Math.PI * 2, d = document.createElement('span');
+d.style.cssText = 'position: absolute; left: -1.75px; top: -1.75px; width: 3.5px; height: 3.5px; border-radius: 2px; background: ' + col;
+box.appendChild(d);
+if (d.animate) d.animate([{ transform: 'translate(' + (Math.cos(a) * 11).toFixed(1) + 'px, ' + (Math.sin(a) * 11).toFixed(1) + 'px) scale(1)', opacity: 1 }, { transform: 'translate(' + (Math.cos(a) * 24).toFixed(1) + 'px, ' + (Math.sin(a) * 24).toFixed(1) + 'px) scale(0.3)', opacity: 0 }], { duration: 560, delay: 40, easing: 'cubic-bezier(0.15, 0.7, 0.3, 1)', fill: 'both' });
+}
+b.appendChild(box);
+setTimeout(() => box.remove(), 700);
+}
+svCal(pick) {
+// the month: every day with its little row of hexagons; tap a day to jump to it
+const root = this._root; if (!root || root.querySelector('[data-calov]')) return; root.scrollTop = 0;
+const s = this.store(), isA = !!root.querySelector('[data-list="tdays"]') || !!pick, today = this.dayDate(0);
+const sel0 = pick ? pick.off : (s.num.doff ?? 0), c0 = this.dayDate(sel0);
+let ym = [c0.getFullYear(), c0.getMonth()];
+const mo = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const offOf = (y, m, d) => { const t = new Date(y, m, d, 12, 0, 0, 0); return Math.round((t - today) / 864e5); };
+const ov = document.createElement('div');
+ov.setAttribute('data-calov', '1'); ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Month');
+ov.style.cssText = 'position: absolute; left: 0; top: 0; width: 390px; height: var(--appH, 844px); z-index: ' + (pick ? 230 : 205);
+ov.innerHTML = '<div data-cbg="1" style="position: absolute; inset: 0; background: rgba(0, 0, 0, 0.5); opacity: 0; transition: opacity 0.3s ease"></div>'
++ '<div data-cpan="1" class="glass" style="position: absolute; left: 0; right: 0; bottom: 0; box-sizing: border-box; border-radius: 40px 40px 0 0; background: linear-gradient(180deg, var(--sh1, rgba(46, 46, 60, 0.92)) 0%, var(--sh2, rgba(24, 24, 32, 0.97)) 100%); border-top: 1px solid var(--line, rgba(255, 255, 255, 0.13)); padding: 22px 18px 44px; transform: translateY(105%); transition: transform 0.46s cubic-bezier(0.3, 1.12, 0.5, 1)">'
++ '<div style="display: flex; align-items: center; gap: 4px; margin: 0 0 14px 4px"><button type="button" data-cm="-1" aria-label="Previous month" style="width: 32px; height: 32px; border: 0; padding: 0; background: transparent; color: var(--sec, #8E8E93); display: flex; align-items: center; justify-content: center">' + this.svIco('M15 6l-6 6l6 6', 20, 2.4) + '</button><span data-ctitle="1" style="font-size: 24px; font-weight: 700; letter-spacing: -0.01em"></span><button type="button" data-cm="1" aria-label="Next month" style="width: 32px; height: 32px; border: 0; padding: 0; background: transparent; color: ' + this.theme().accent + '; display: flex; align-items: center; justify-content: center">' + this.svIco('M9 6l6 6l-6 6', 20, 2.4) + '</button><span style="flex: 1"></span><button type="button" data-cx="1" aria-label="Close" class="glass" style="width: 36px; height: 36px; border-radius: 18px; border: 1px solid var(--line, rgba(255, 255, 255, 0.13)); padding: 0; background: rgba(255, 255, 255, 0.08); color: var(--tx, #F2F2F3); display: flex; align-items: center; justify-content: center">' + this.svIco('M18 6L6 18M6 6l12 12', 18, 2.4) + '</button></div>'
++ '<div style="display: grid; grid-template-columns: repeat(7, 1fr); margin-bottom: 6px">' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((w) => '<span style="text-align: center; font-size: 11px; font-weight: 600; color: var(--sec, #8E8E93)">' + w + '</span>').join('') + '</div>'
++ '<div data-cgrid="1" style="display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 4px; touch-action: pan-y"></div></div>';
+root.appendChild(ov);
+const grid = ov.querySelector('[data-cgrid]'), RG = this.dayRange();
+const paint = (dir) => {
+const y = ym[0], m = ym[1], first = new Date(y, m, 1, 12), lead = (first.getDay() + 6) % 7, n = new Date(y, m + 1, 0).getDate();
+ov.querySelector('[data-ctitle]').innerHTML = mo[m] + ' <span style="color: ' + this.theme().accent + '">' + y + '</span>';
+let h = '';
+for (let i = 0; i < lead; i++) h += '<span></span>';
+for (let d = 1; d <= n; d++) {
+const off = offOf(y, m, d), sel = off === sel0, td = off === 0, ok = off >= RG[0] && off <= RG[1];
+const items = (isA ? this._dayA : this._dayT) ? (isA ? this._dayA : this._dayT)(off, 1) : [];
+h += '<button type="button" data-cd="' + off + '"' + (ok ? '' : ' disabled') + ' style="height: 54px; border: 0; padding: 0; background: transparent; font-family: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; color: ' + (sel ? '#0B0B12' : (td ? this.theme().accent : 'var(--tx, #F2F2F3)')) + '; opacity: ' + (ok ? 1 : 0.3) + '">'
++ '<span style="position: relative; width: 32px; height: 30px; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: ' + (sel || td ? 700 : 500) + '">' + (sel ? '<span aria-hidden="true" style="position: absolute; left: 2px; top: -2px; width: 28px; height: 32.3px; clip-path: path(\'' + this.hexPath(28, 32.33, 6) + '\'); background: ' + this.theme().grad + '"></span>' : '') + '<span style="position: relative">' + d + '</span></span>'
++ '<span style="height: 8px; display: flex">' + this.svMini(items, off) + '</span></button>';
+}
+grid.innerHTML = h;
+if (dir && grid.animate) grid.animate([{ opacity: 0, transform: 'translateX(' + (dir * 36) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: 'cubic-bezier(0.25, 1, 0.5, 1)' });
+};
+paint(0);
+const go = (dir) => { ym = [ym[0] + Math.floor((ym[1] + dir) / 12), ((ym[1] + dir) % 12 + 12) % 12]; paint(dir); };
+const pan = ov.querySelector('[data-cpan]'), bg = ov.querySelector('[data-cbg]');
+requestAnimationFrame(() => requestAnimationFrame(() => { bg.style.opacity = '1'; pan.style.transform = 'none'; }));
+const close = () => { if (ov._c) return; ov._c = 1; bg.style.opacity = '0'; pan.style.transition = 'transform 0.3s cubic-bezier(0.5, 0, 0.75, 0.5)'; pan.style.transform = 'translateY(105%)'; setTimeout(() => ov.remove(), 320); };
+let x0 = null;
+grid.addEventListener('pointerdown', (e) => { x0 = e.clientX; });
+grid.addEventListener('pointerup', (e) => { if (x0 === null) return; const dx = e.clientX - x0; x0 = null; if (Math.abs(dx) > 50) { grid._sw = Date.now(); go(dx < 0 ? 1 : -1); } });
+ov.addEventListener('click', (e) => {
+e.preventDefault(); e.stopPropagation();
+const t = e.target.closest ? e.target : null;
+if (!t || t === bg || t.closest('[data-cx]')) { close(); return; }
+const m = t.closest('[data-cm]'); if (m) { go(+m.getAttribute('data-cm')); return; }
+const c = t.closest('[data-cd]');
+if (c && !c.disabled && Date.now() - (grid._sw || 0) > 300) {
+const off = +c.getAttribute('data-cd');
+if (pick) { pick.cb(off); close(); return; }
+close(); this.svAct('dayo:' + off);
+}
+});
+}
+svWeekOpen() {
+const root = this._root, ul = root && root.querySelector('ul[data-tlist][data-list]');
+if (!ul || root.querySelector('[data-wkov]')) return;
+const isA = ul.getAttribute('data-list') === 'acts', pan = ul.closest('[data-pull]'), strip = root.querySelector('[data-strip]');
+if (!pan || !strip) return;
+// give the week the whole panel: open the sheet first if it's half down
+if ((this._pullP ?? 0) < 0.99 && !this._wkWait) { this._wkWait = 1; if (ul.style.transform) { ul.style.transition = 'transform 0.3s ease'; ul.style.transform = ''; } this.pullSet(1, true); setTimeout(() => { this._wkWait = 0; this.svWeekOpen(); }, 430); return; }
+const k = this.svK(), rr = root.getBoundingClientRect(), sr = strip.getBoundingClientRect(), top = Math.round((sr.bottom - rr.top) / k + 4);
+const s = this.store(), day = s.num.doff ?? 0, mon = this.monOff(day), F = isA ? this._dayA : this._dayT;
+if (!F) return;
+const cols = [0, 1, 2, 3, 4, 5, 6].map((i) => F(mon + i, 0));
+let a0 = 24 * 60, a1 = 0;
+cols.forEach((L) => L.forEach((it) => { const m = this.mins(it.time); a0 = Math.min(a0, m); a1 = Math.max(a1, m + Math.max(20, it.len || 0)); }));
+if (a1 <= a0) { a0 = 7 * 60; a1 = 21 * 60; }
+a0 = Math.max(0, Math.floor((a0 - 30) / 60) * 60); a1 = Math.min(24 * 60, Math.ceil((a1 + 30) / 60) * 60);
+const PX = 1.05, colW = 358 / 7, H = (a1 - a0) * PX + 200, now = new Date(), nm = now.getHours() * 60 + now.getMinutes();
+const ov = document.createElement('div');
+ov.setAttribute('data-wkov', '1'); ov.setAttribute('aria-label', 'Week overview');
+ov.style.cssText = 'position: absolute; left: 0; width: 390px; top: ' + top + 'px; bottom: 0; z-index: 20; background: linear-gradient(var(--sh2, rgba(24, 24, 32, 0.86)), var(--sh2, rgba(24, 24, 32, 0.86))), var(--bg, #0A0A10); opacity: 0; transition: opacity 0.22s ease';
+let h = '<div data-wksc="1" class="noscr" style="position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain"><div style="position: relative; height: ' + H.toFixed(0) + 'px">';
+for (let m = a0; m <= a1; m += 60) h += '<span aria-hidden="true" style="position: absolute; left: 4px; top: ' + ((m - a0) * PX + 10).toFixed(1) + 'px; font-family: \'Source Code Pro\', ui-monospace, monospace; font-size: 10px; color: var(--sec, #8E8E93); opacity: 0.6">' + this.hhmm(m).slice(0, 2) + '</span>';
+const di = day - mon;
+h += '<span aria-hidden="true" style="position: absolute; left: ' + (16 + di * colW + 2).toFixed(1) + 'px; width: ' + (colW - 4).toFixed(1) + 'px; top: 0; bottom: 0; border-radius: 18px; background: rgba(255, 255, 255, 0.045)"></span>';
+cols.forEach((L, ci) => {
+const d = mon + ci;
+h += '<button type="button" data-wkday="' + d + '" aria-label="Open day" style="position: absolute; left: ' + (16 + ci * colW).toFixed(1) + 'px; width: ' + colW.toFixed(1) + 'px; top: 0; bottom: 0; border: 0; padding: 0; background: transparent"></button>';
+L.forEach((it, j) => {
+const m = this.mins(it.time), ch = Math.max(34, (it.len || 0) * PX), x = 16 + ci * colW + (colW - 30) / 2, y = (m - a0) * PX + 16;
+const p = d < 0 ? 1 : (d > 0 ? 0 : (it.len ? Math.max(0, Math.min(1, (nm - m) / it.len)) : (nm >= m ? 1 : 0)));
+const pale = this.mixRgb(it.col, '#1C1A24', 0.74), solid = it.done || p >= 1;
+const bgv = solid ? it.grad : (p <= 0 ? pale : 'linear-gradient(180deg, rgba(0, 0, 0, 0) calc(' + (p * 100).toFixed(1) + '% - 4px), ' + pale + ' calc(' + (p * 100).toFixed(1) + '% + 4px)), ' + it.grad);
+const inner = isA ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + it.ib + '</svg>' : '<span style="font-family: \'Source Code Pro\', ui-monospace, monospace; font-size: 10px; font-weight: 700">' + it.code + '</span>';
+h += '<button type="button" data-wkit="' + ci + ':' + j + '" aria-label="' + String(it.t).replace(/"/g, '&quot;') + '" style="position: absolute; left: ' + x.toFixed(1) + 'px; top: ' + y.toFixed(1) + 'px; width: 30px; height: ' + ch.toFixed(1) + 'px; border: 0; padding: 0; clip-path: path(\'' + this.hexPath(30, ch, 5) + '\'); background: ' + bgv + '; color: ' + (solid || p > 0 ? it.deep : it.col) + '; display: flex; align-items: flex-start; justify-content: center; padding-top: 9px; box-sizing: border-box; opacity: 0">' + inner + '</button>';
+});
+});
+h += '</div></div>';
+h += '<div data-wkcard="1" class="glass" style="position: absolute; left: 16px; right: 16px; bottom: 112px; height: 72px; box-sizing: border-box; border-radius: 36px; border: 1px solid var(--line, rgba(255, 255, 255, 0.13)); background: color-mix(in srgb, var(--glass, rgba(40, 40, 52, 0.7)) 70%, transparent); display: none; align-items: center; gap: 12px; padding: 0 18px 0 14px; opacity: 0; transform: translateY(30px)"></div>';
+ov.innerHTML = h;
+pan.parentNode.insertBefore(ov, pan.nextSibling);
+const sc = ov.querySelector('[data-wksc]'), card = ov.querySelector('[data-wkcard]');
+// pick what the card shows first: the next open one on the chosen day, else its first, else the week's first
+let pick = null;
+const L0 = cols[di] || [];
+const nx = L0.filter((it) => !it.done && (day > 0 || (day === 0 && this.mins(it.time) + (it.len || 0) > nm)))[0] || L0[0];
+if (nx) pick = [di, L0.indexOf(nx)]; else cols.some((L, ci) => (L.length ? (pick = [ci, 0], true) : false));
+const show = (ci, j, bump) => {
+const it = cols[ci] && cols[ci][j]; if (!it) return;
+ov._pick = [ci, j];
+ov.querySelectorAll('[data-wkit]').forEach((b) => { const on = b.getAttribute('data-wkit') === ci + ':' + j; b.style.filter = on ? 'drop-shadow(0 0 6px ' + it.col + ')' : ''; b.style.transform = on ? 'scale(1.08)' : ''; });
+const m = this.mins(it.time), sol = it.done, cap = 'clip-path: path(\'' + this.hexPath(34, 39.26, 6) + '\'); background: ' + (sol ? it.grad : this.mixRgb(it.col, '#1C1A24', 0.74)) + '; color: ' + (sol ? it.deep : it.col);
+card.innerHTML = '<span style="width: 34px; height: 39.3px; flex: none; ' + cap + '; display: flex; align-items: center; justify-content: center">' + (isA ? '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + it.ib + '</svg>' : '<span style="font-family: \'Source Code Pro\', ui-monospace, monospace; font-size: 11px; font-weight: 700">' + it.code + '</span>') + '</span>'
++ '<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="font-size: 11px; color: var(--sec, #8E8E93)">' + this.dayDate(mon + ci).toLocaleDateString('en-GB', { weekday: 'short' }) + ' · ' + it.time + (it.len ? '–' + this.hhmm(m + it.len) + ' (' + this.svLenTxt(it.len) + ')' : '') + '</span><span style="font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis' + (sol ? '; text-decoration: line-through; color: var(--sec, #8E8E93)' : '') + '">' + String(it.t).replace(/</g, '&lt;') + '</span></span>'
++ '<span style="width: 22px; height: 22px; flex: none; box-sizing: border-box; border-radius: 11px; ' + (sol ? 'background: ' + it.grad + '; color: #0B0B12; display: flex; align-items: center; justify-content: center">' + this.svIco('M5 12l5 5l10 -10', 13, 3) : 'border: 2px solid ' + it.col + '">') + '</span>';
+card.style.display = 'flex';
+if (bump && card.animate) card.animate([{ transform: 'translateY(6px) scale(0.97)', opacity: 0.6 }, { transform: 'none', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(0.3, 1.3, 0.5, 1)' });
+};
+if (pick) show(pick[0], pick[1], false);
+// scroll so the chosen one sits in view
+if (pick) { const it = cols[pick[0]][pick[1]]; sc.scrollTop = Math.max(0, (this.mins(it.time) - a0) * PX - 120); } else if (day === 0) sc.scrollTop = Math.max(0, (nm - a0) * PX - 160);
+const ul2 = ul;
+requestAnimationFrame(() => requestAnimationFrame(() => {
+ov.style.opacity = '1';
+if (ul2.animate) ul2.animate([{ transform: ul2.style.transform || 'none', opacity: 1, filter: 'blur(0)' }, { transform: 'scale(0.82)', opacity: 0, filter: 'blur(6px)' }], { duration: 260, easing: 'ease-in', fill: 'forwards' }).onfinish = () => { ul2.style.transform = ''; };
+ov.querySelectorAll('[data-wkit]').forEach((b) => { const ci = +b.getAttribute('data-wkit').split(':')[0], j = +b.getAttribute('data-wkit').split(':')[1]; const d = 40 + Math.abs(ci - di) * 34 + j * 18; b.animate([{ opacity: 0, transform: 'translateY(18px) scaleY(0.55)' }, { opacity: 1, transform: b.style.transform || 'none' }], { duration: 520, delay: d, easing: 'cubic-bezier(0.3, 1.32, 0.45, 1)', fill: 'backwards' }); b.style.opacity = '1'; });
+card.style.transition = 'transform 0.5s cubic-bezier(0.3, 1.3, 0.5, 1) 0.12s, opacity 0.25s ease 0.12s'; card.style.opacity = '1'; card.style.transform = 'none';
+}));
+ov.addEventListener('click', (e) => {
+e.preventDefault(); e.stopPropagation();
+const t = e.target.closest ? e.target : null; if (!t) return;
+const it = t.closest('[data-wkit]');
+if (it) { const v = it.getAttribute('data-wkit').split(':'); show(+v[0], +v[1], true); return; }
+if (t.closest('[data-wkcard]') && ov._pick) { const v = ov._pick, x = cols[v[0]][v[1]]; this.svWeekClose(mon + v[0], x && x.id); return; }
+const dd = t.closest('[data-wkday]'); if (dd) this.svWeekClose(+dd.getAttribute('data-wkday'));
+});
+}
+svWeekClose(d, id) {
+const root = this._root, ov = root && root.querySelector('[data-wkov]'); if (!ov || ov._c) return; ov._c = 1;
+const s = this.store(), card = ov.querySelector('[data-wkcard]');
+if (d !== undefined && d !== (s.num.doff ?? 0)) this.svAct('dayo:' + d);
+const ul = root.querySelector('ul[data-tlist][data-list]');
+ov.querySelectorAll('[data-wkit]').forEach((b) => { b.style.transition = 'opacity 0.18s ease, transform 0.22s ease'; b.style.opacity = '0'; b.style.transform = 'translateY(10px) scaleY(0.7)'; });
+card.style.transition = 'opacity 0.2s ease, transform 0.25s ease'; card.style.opacity = '0'; card.style.transform = 'translateY(20px) scale(0.96)';
+setTimeout(() => { ov.style.opacity = '0'; }, 90);
+if (ul) { ul.getAnimations && ul.getAnimations().forEach((a) => a.cancel()); ul.style.transform = ''; if (ul.animate) ul.animate([{ transform: 'scale(0.86)', opacity: 0, filter: 'blur(6px)' }, { transform: 'none', opacity: 1, filter: 'blur(0)' }], { duration: 480, delay: 90, easing: 'cubic-bezier(0.3, 1.25, 0.5, 1)', fill: 'backwards' }); }
+if (id) setTimeout(() => { const r = root.querySelector('[data-row="' + id + '"]'); if (r) { this.svReveal(r); if (r.animate) r.animate([{ transform: 'scale(0.94)', opacity: 0.4 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'cubic-bezier(0.3, 1.3, 0.5, 1)' }); } }, 140);
+setTimeout(() => ov.remove(), 340);
+}
+svGuess(t) {
+const x = ' ' + String(t || '').toLowerCase() + ' ';
+const R = [[/\b(dog|puppy)/, 'dog'], [/\bcats?\b/, 'cat'], [/\b(plants?|garden)/, 'watering-can'], [/\b(read|book|novel)/, 'book'], [/\bsprint/, 'run-fast'], [/\b(barbell|squat|deadlift|bench)/, 'barbell'], [/\b(gym|lift|weights?|workout|dumbbell)/, 'dumbbell'], [/\b(run|jog|marathon|5k|10k)/, 'run'], [/\b(walk|steps)/, 'walk'], [/\bhik/, 'hiking'], [/\b(bike|cycl|ride)/, 'bike'], [/\bswim/, 'swimming'], [/\b(yoga|stretch|mobility)/, 'yoga'], [/\b(meditat|breath|mindful)/, 'meditation'], [/\b(box|punch|spar)/, 'boxing-glove'], [/\b(push ?ups?|pull ?ups?|abs|core|plank)/, 'arm-flex'], [/\browing/, 'rowing'], [/\b(football|soccer)/, 'ball-football'], [/\bbasketball/, 'ball-basketball'], [/\btennis/, 'ball-tennis'], [/\bgolf/, 'golf'], [/\b(climb|boulder|mountain)/, 'mountain'], [/\bdanc/, 'dance-ballroom'], [/\b(sleep|nap|bed)/, 'bed'], [/\b(wake|rise|alarm|morning)/, 'alarm'], [/\bcold/, 'snowflake'], [/\b(water|hydrat|drink)/, 'water'], [/\b(pill|vitamin|supplement|meds?\b|medicine)/, 'pill'], [/\b(teeth|tooth|floss|dentist)/, 'tooth'], [/\b(doctor|checkup)/, 'stethoscope'], [/\b(shower|bath|skincare|spa)/, 'spa'], [/\b(cook|bake|meal prep)/, 'chef-hat'], [/\b(eat|breakfast|lunch|dinner|meal)/, 'silverware-fork-knife'], [/\b(coffee|tea)\b/, 'coffee'], [/\b(fruit|apple)/, 'apple'], [/\b(salad|veg)/, 'salad'], [/\b(study|homework|class|lecture|exam|revis)/, 'school'], [/\b(learn|language|japanese|spanish|french|german|korean|chinese|italian|duolingo)/, 'language'], [/\b(code|coding|program|develop|debug)/, 'code'], [/\b(journal|diary|writ|notes?\b)/, 'notebook'], [/\b(draw|sketch)/, 'draw'], [/\b(paint|art)\b/, 'palette'], [/\bguitar/, 'guitar-acoustic'], [/\bpiano/, 'piano'], [/\b(sing|vocal)/, 'microphone'], [/\b(music|song|produc|beat)/, 'music'], [/\bpodcast/, 'podcast'], [/\b(call|phone|ring)\b/, 'phone'], [/\b(e-?mails?|inbox|mail)\b/, 'email'], [/\b(meet|standup|sync)/, 'users'], [/\b(present|pitch|slides)/, 'presentation'], [/\b(work|office|job|client)/, 'briefcase'], [/\b(clean|tidy|hoover|vacuum)/, 'broom'], [/\blaundry/, 'washing-machine'], [/\b(shop|grocer|buy)/, 'cart'], [/\b(budget|sav|money)/, 'pig-money'], [/\b(invest|stocks?|trading)/, 'finance'], [/\b(travel|flight|fly|trip|vacation|holiday)/, 'plane'], [/\b(film|movie)/, 'movie-open'], [/\b(photo|camera)/, 'camera'], [/\b(video|vlog|youtube|edit)/, 'video'], [/\bgam(e|ing)/, 'device-gamepad-2'], [/\b(friend|social)/, 'friends'], [/\b(date|partner|love)\b/, 'heart'], [/\bgift/, 'gift'], [/\bchess/, 'chess'], [/\bpuzzle/, 'puzzle'], [/\bnews/, 'newspaper'], [/\b(think|reflect|brain)/, 'brain'], [/\b(focus|deep work)/, 'target'], [/\b(plan|structure|schedule|review)/, 'calendar-check'], [/\b(build|fix|diy|repair)/, 'tools'], [/\b(drive|car)\b/, 'car'], [/\b(pray|gratitude|thank)/, 'heart-handshake'], [/\b(sun|outside)/, 'sun']];
+for (let i = 0; i < R.length; i++) if (R[i][0].test(x)) return R[i][1];
+return '';
+}
+sfOpen(type, pre) {
+// adding, in three steps like the planner: name it (the icon guesses itself), pick the time and length, check the details
+const root = this._root; if (!root || root.querySelector('[data-sfov]')) return; root.scrollTop = 0;
+const s = this.store(), A = this, k0 = this.svK(), now = new Date(), q = Math.ceil((now.getHours() * 60 + now.getMinutes() + 1) / 15) * 15;
+const foc = this.allIds().filter((id) => s.focus[id]);
+const st = { hex: '', type: ['task', 'dream', 'goal', 'strat'].indexOf(type) >= 0 ? type : 'act', col: Math.max(0, +(s.ch.col ?? 0)) % 6, why: '', gs: '', gt: '', gu: '', step: 1, t: '', ic: '', icSet: 0, dream: this.known(s.ch.adream) ? s.ch.adream : (foc[0] || this.curId()), stat: this.statDef()[s.ch.cstat] ? s.ch.cstat : 'PHY', pts: +(s.num.cpts ?? 5) || 5, time: (pre && pre.time) || this.hhmm(q % 1440), len: (pre && pre.len) || 30, any: 0, date: Math.max(0, s.num.doff ?? 0), days: [1, 1, 1, 1, 1, 1, 1], fine: 0 };
+if (root.querySelector('[data-list="acts"]') && !this.known(s.ch.adream) && this.curId()) st.dream = foc[0] || this.curId();
+if (pre && pre.dream && this.known(pre.dream)) { st.dream = pre.dream; st.dSet = 1; }
+const noD = () => st.type === 'goal' && !st.dSet;
+const MX = () => (st.type === 'act' || st.type === 'task') ? 3 : 2, TT = () => (st.type === 'act' || st.type === 'task');
+const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const statDefIc = { PHY: 'dumbbell', SPD: 'run-fast', STA: 'heartbeat', DSC: 'target', PUR: 'flame', INT: 'brain' };
+const C = () => { if (st.hex && (st.type === 'act' || st.type === 'dream')) return { col: st.hex, grad: A.gradOf(st.hex), deep: A.shade(st.hex) }; if (st.type === 'dream') { const c = A.solids()[st.col] || A.theme().accent; return { col: c, grad: A.cols()[st.col] || A.gradOf(c), deep: A.shade(c) }; } if (st.type === 'task') { const o = A.statOf(st.stat); return { col: o.col, grad: o.grad, deep: o.deep }; } const c = A.dreamSolid(st.dream); return { col: c, grad: A.dreamGrad(st.dream), deep: A.shade(c) }; };
+const icon = () => st.type === 'goal' ? A.dreamIcon(st.dream) : (st.ic || (st.type === 'task' ? (statDefIc[st.stat] || 'star') : (st.type === 'dream' ? 'star' : A.dreamIcon(st.dream))));
+const end = () => A.hhmm(A.mins(st.time) + st.len);
+const range = () => st.any ? 'Any time' : st.time + '–' + end() + ' (' + A.svLenTxt(st.len) + ')';
+const relDay = (o) => o === 0 ? 'Today' : (o === 1 ? 'Tomorrow' : (o === -1 ? 'Yesterday' : A.dayDate(o).toLocaleDateString('en-GB', { weekday: 'long' })));
+const dateTxt = (o) => A.dayDate(o).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+const ov = document.createElement('div');
+ov.setAttribute('data-sfov', '1'); ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', st.type === 'task' ? 'New stat task' : 'New action');
+ov.style.cssText = 'position: absolute; left: 0; top: 0; width: 390px; height: var(--appH, 844px); z-index: 210; overflow: hidden';
+const card = 'border-top: 1px solid var(--line, rgba(255, 255, 255, 0.1)); border-bottom: 1px solid var(--line, rgba(255, 255, 255, 0.1))';
+ov.innerHTML = '<div data-sfbg="1" style="position: absolute; inset: 0; background: rgba(0, 0, 0, 0.55); opacity: 0; transition: opacity 0.3s ease"></div>'
++ '<div data-sfp="1" style="position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--bg, #0A0A10); border-radius: 44px 44px 0 0; transform: translateY(100%); will-change: transform">'
++ '<div data-sfh="1" style="position: relative; flex: none; padding: 58px 20px 20px; color: #0B0B12; overflow: hidden">'
++ '<div data-sfhl="1" aria-hidden="true" style="position: absolute; inset: 0"></div>'
++ '<div style="position: relative; display: flex; align-items: center; gap: 10px"><button type="button" data-sfx="1" aria-label="Close" style="width: 34px; height: 34px; flex: none; border-radius: 17px; border: 0; padding: 0; background: rgba(11, 11, 18, 0.16); color: #0B0B12; display: flex; align-items: center; justify-content: center">' + this.svIco('M18 6L6 18M6 6l12 12', 18, 2.6) + '</button><span style="flex: 1"></span>'
++ '<div data-sftype="1" role="group" aria-label="Kind" style="display: flex; padding: 3px; border-radius: 17px; background: rgba(11, 11, 18, 0.16)">' + [['act', 'Action'], ['task', 'Stat'], ['dream', 'Dream'], ['goal', 'Goal']].map((x) => '<button type="button" data-sft="' + x[0] + '" style="height: 28px; padding: 0 10px; border: 0; border-radius: 14px; font-family: inherit; font-size: 11px; font-weight: 700; color: #0B0B12">' + x[1] + '</button>').join('') + '</div></div>'
++ '<div style="position: relative; display: flex; align-items: center; gap: 14px; margin-top: 16px">'
++ '<button type="button" data-sfi="1" aria-label="Icon" style="position: relative; width: 60px; height: 69.28px; flex: none; border: 0; padding: 0; background: rgba(255, 255, 255, 0.92); clip-path: path(\'' + this.hexPath(60, 69.28, 9) + '\'); display: flex; align-items: center; justify-content: center; transition: height 0.5s cubic-bezier(0.3, 1.3, 0.5, 1), clip-path 0.5s cubic-bezier(0.3, 1.3, 0.5, 1)"></button>'
++ '<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span data-sftm="1" style="font-size: 12px; font-weight: 600; opacity: 0; height: 0; overflow: hidden; transition: opacity 0.25s ease, height 0.25s ease"></span>'
++ '<input data-sfin="1" type="text" enterkeyhint="next" autocomplete="off" autocapitalize="sentences" style="width: 100%; box-sizing: border-box; border: 0; border-bottom: 1px solid rgba(11, 11, 18, 0.25); border-radius: 0; padding: 4px 0 6px; background: transparent; font-family: inherit; font-size: 20px; font-weight: 700; color: #0B0B12; outline: none"></div>'
++ '<span data-sfck="1" aria-hidden="true" style="width: 22px; height: 22px; flex: none; box-sizing: border-box; border-radius: 11px; border: 2px solid rgba(11, 11, 18, 0.45); opacity: 0; transition: opacity 0.25s ease"></span></div></div>'
++ '<div data-sfb="1" class="noscr" style="flex: 1; min-height: 0; overflow-y: auto; padding: 18px 20px 150px; box-sizing: border-box"></div>'
++ '<button type="button" data-sfgo="1" style="position: absolute; left: 20px; right: 20px; bottom: 34px; height: 54px; border-radius: 27px; border: 0; background: ' + this.theme().grad + '; color: #0B0B12; font-family: inherit; font-size: 16px; font-weight: 700; transition: bottom 0.25s ease, transform 0.15s ease">Continue</button></div>';
+root.appendChild(ov);
+const Q = (x) => ov.querySelector(x), P = Q('[data-sfp]'), HD = Q('[data-sfh]'), B = Q('[data-sfb]'), IN = Q('[data-sfin]'), GO = Q('[data-sfgo]'), IC = Q('[data-sfi]');
+const PH = { act: 'Run', task: 'Gym', dream: 'Dream', goal: 'Goal', strat: 'Strategy' };
+IN.placeholder = PH[st.type];
+const paintHead = (fade) => {
+const c = C(), L = Q('[data-sfhl]');
+if (fade && L.animate) { const n = L.cloneNode(); n.style.background = c.grad; n.style.opacity = '0'; L.parentNode.insertBefore(n, L.nextSibling); n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease', fill: 'forwards' }).onfinish = () => { L.style.background = c.grad; n.remove(); }; }
+else L.style.background = c.grad;
+IC.style.color = c.col;
+IC.innerHTML = st.type === 'task' ? '<span style="font-family: \'Source Code Pro\', ui-monospace, monospace; font-size: 16px; font-weight: 700">' + A.statOf(st.stat).code + '</span>' : '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + A.iconBody(icon()) + '</svg>';
+ov.querySelectorAll('[data-sft]').forEach((b) => { const on = b.getAttribute('data-sft') === st.type; b.style.background = on ? 'rgba(255, 255, 255, 0.85)' : 'transparent'; b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+const tm = Q('[data-sftm]'); const lab_ = TT() ? range() : (st.type === 'strat' ? 'Strategy \u00b7 ' + A.dreamName(st.dream) : ''); tm.textContent = lab_; const sh = !!lab_ && (st.step >= 2 || !TT()); tm.style.opacity = sh ? '0.8' : '0'; tm.style.height = sh ? '17px' : '0';
+Q('[data-sfck]').style.opacity = sh && TT() ? '1' : '0';
+const tall = st.step === MX() && st.step > 1, ih = tall ? 118 : 69.28, cp = "path('" + A.hexPath(60, ih, 9) + "')";
+IC.style.height = ih + 'px'; IC.style.clipPath = cp; IC.style.webkitClipPath = cp; IC.style.display = st.type === 'strat' ? 'none' : '';
+if (noD()) IC.innerHTML = '<svg width="60" height="' + ih + '" viewBox="0 0 60 ' + ih + '" aria-hidden="true" style="position: absolute; left: 0; top: 0"><path d="' + A.hexPath(57, ih - 3, 8) + '" transform="translate(1.5 1.5)" fill="none" stroke="rgba(11, 11, 18, 0.45)" stroke-width="2" stroke-dasharray="5 4" stroke-linecap="round"></path></svg>';
+GO.style.opacity = noD() ? '0.35' : ''; GO.setAttribute('aria-disabled', noD() ? 'true' : 'false');
+if (!IC._w) {
+const w = document.createElement('span'); w.style.cssText = 'position: relative; flex: none; width: 60px; display: flex; align-items: center';
+IC.parentElement.insertBefore(w, IC);
+const r = document.createElement('span'); r.setAttribute('data-sfring', '1'); r.setAttribute('aria-hidden', 'true'); r.style.cssText = 'position: absolute; left: -3.5px; top: 50%; width: 67px; background: rgba(236, 236, 240, 0.85); transition: height 0.5s cubic-bezier(0.3, 1.3, 0.5, 1), margin-top 0.5s cubic-bezier(0.3, 1.3, 0.5, 1)';
+w.appendChild(r); w.appendChild(IC); IC._w = w;
+const l = document.createElement('span'); l.setAttribute('data-sfline', '1'); l.setAttribute('aria-hidden', 'true'); l.style.cssText = 'position: absolute; left: 48.5px; top: 0; bottom: 0; width: 3px; background: rgba(11, 11, 18, 0.55); -webkit-mask-image: repeating-linear-gradient(to bottom, #000 0 5px, transparent 5px 9px); mask-image: repeating-linear-gradient(to bottom, #000 0 5px, transparent 5px 9px)';
+HD.insertBefore(l, HD.children[1]);
+}
+const rg = IC._w.querySelector('[data-sfring]'), rh = ih + 8; rg.style.height = rh + 'px'; rg.style.marginTop = (-rh / 2) + 'px'; rg.style.clipPath = "path('" + A.hexPath(67, rh, 11) + "')"; rg.style.webkitClipPath = rg.style.clipPath; rg.style.display = TT() ? '' : 'none';
+HD.querySelector('[data-sfline]').style.display = TT() ? '' : 'none';
+IC.style.background = noD() ? 'transparent' : TT() ? A.mixRgb(C().col, '#1C1A24', 0.74) : 'rgba(255, 255, 255, 0.92)';
+const pb = A.svBadge(IC.parentElement, ih - 24); pb.style.display = st.type === 'act' || st.type === 'dream' ? 'flex' : 'none';
+Q('[data-sftype]').style.display = st.type === 'strat' ? 'none' : 'flex';
+};
+const pulseIcon = () => { if (IC.animate) IC.animate([{ transform: 'scale(0.82)' }, { transform: 'scale(1.08)', offset: 0.6 }, { transform: 'scale(1)' }], { duration: 380, easing: 'cubic-bezier(0.3, 1.2, 0.5, 1)' }); };
+// suggestions: things already planned, then a few common ones
+const sugAll = () => {
+const seen = {}, out = [];
+const add = (t, ic, time, len, ty) => { const kk = String(t).trim().toLowerCase(); if (!kk || seen[kk]) return; seen[kk] = 1; out.push({ t: t, ic: ic, time: time, len: len, ty: ty }); };
+A.allIds().forEach((id) => A.ddOf(id).acts.forEach((a) => add(a.t || '', a.ic || A.svGuess(a.t) || A.dreamIcon(id), a.time || '', +a.len || 0, 'act')));
+(s.tasks || []).forEach((t) => add(t.t || '', A.svGuess(t.t) || statDefIc[t.stat] || 'star', t.time || '', +t.len || 0, 'task'));
+[['Read a book', 'book', 45], ['Go for a run', 'run', 30], ['Gym session', 'dumbbell', 60], ['Meditate', 'meditation', 10], ['Journal', 'notebook', 10], ['Stretch', 'yoga', 15], ['Cold shower', 'snowflake', 5], ['Drink water', 'water', 1], ['Walk', 'walk', 30], ['Study', 'school', 60], ['Practice guitar', 'guitar-acoustic', 30], ['Learn Japanese', 'language', 30], ['Call mum', 'phone', 15], ['Clean my room', 'broom', 30], ['Cook dinner', 'chef-hat', 45], ['Answer emails', 'email', 30], ['Plan tomorrow', 'calendar-check', 15]].forEach((x) => add(x[0], x[1], '', x[2], ''));
+return out;
+};
+const SUG = sugAll(), DSUG = [['Run a marathon', 'run'], ['Learn Japanese', 'language'], ['Get strong', 'dumbbell'], ['Write a book', 'notebook'], ['Start a business', 'briefcase'], ['Learn guitar', 'guitar-acoustic'], ['Travel the world', 'plane'], ['Buy a home', 'home'], ['Get fit', 'heartbeat'], ['Save money', 'pig-money']].map((x) => ({ t: x[0], ic: x[1], time: '', len: 0, ty: 'dream' }));
+const pool = () => st.type === 'dream' ? DSUG : (st.type === 'goal' || st.type === 'strat' ? [] : SUG);
+const sugList = () => { const v = st.t.trim().toLowerCase(); if (!v) return []; return pool().filter((x) => x.t.toLowerCase().indexOf(v) >= 0).sort((a, b) => (b.t.toLowerCase().indexOf(v) === 0) - (a.t.toLowerCase().indexOf(v) === 0)).slice(0, 4); };
+const chipsHtml = () => {
+if (st.type === 'task') return '<div style="font-size: 12px; font-weight: 600; color: var(--sec, #8E8E93); margin: 0 0 8px 4px">Stat</div><div class="noscr" style="display: flex; gap: 8px; overflow-x: auto; margin: 0 -20px 18px; padding: 0 20px">' + A.statKeys().map((kx) => { const o = A.statOf(kx), on = kx === st.stat; return '<button type="button" data-sfstat="' + kx + '" style="height: 38px; flex: none; padding: 0 14px; border-radius: 19px; border: 1.5px solid ' + (on ? o.col : 'transparent') + '; background: ' + (on ? A.mixRgb(o.col, '#1C1A24', 0.8) : 'var(--card, rgba(255, 255, 255, 0.07))') + '; color: ' + (on ? o.col : 'var(--tx, #F2F2F3)') + '; font-family: inherit; font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 7px"><span style="font-family: \'Source Code Pro\', ui-monospace, monospace; font-size: 11px; font-weight: 700; color: ' + o.col + '">' + o.code + '</span>' + esc(o.name) + '</button>'; }).join('') + '</div>';
+if (st.type === 'dream') return '';
+const ids = A.allIds();
+if (!ids.length) return '';
+return '<div style="font-size: 12px; font-weight: 600; color: var(--sec, #8E8E93); margin: 0 0 8px 4px">For</div><div class="noscr" style="display: flex; gap: 8px; overflow-x: auto; margin: 0 -20px 18px; padding: 0 20px">' + ids.map((id) => { const on = id === st.dream && !noD(), c = A.dreamSolid(id); return '<button type="button" data-sfdream="' + esc(id) + '" style="height: 38px; flex: none; padding: 0 14px 0 6px; border-radius: 19px; border: 1.5px solid ' + (on ? c : 'transparent') + '; background: ' + (on ? A.mixRgb(c, '#1C1A24', 0.8) : 'var(--card, rgba(255, 255, 255, 0.07))') + '; color: var(--tx, #F2F2F3); font-family: inherit; font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 7px"><span style="width: 24px; height: 27.7px; flex: none; clip-path: path(\'' + A.hexPath(24, 27.71, 4) + '\'); background: ' + A.dreamGrad(id) + '; color: ' + A.shade(c) + '; display: flex; align-items: center; justify-content: center"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + A.iconBody(A.dreamIcon(id)) + '</svg></span>' + esc(A.dreamName(id)) + '</button>'; }).join('') + '</div>';
+};
+const sugHtml = () => {
+const L = sugList();
+if (!L.length) return '';
+const c = C();
+return '<div style="font-size: 12px; font-weight: 600; color: var(--sec, #8E8E93); margin: 0 0 8px 4px">Suggestions</div><div style="' + card + '; overflow: hidden">' + L.map((x, i) => { const tm = x.ty === 'dream' ? 'Dream' : (x.time && x.len ? x.time + '–' + A.hhmm(A.mins(x.time) + x.len) + ' (' + A.svLenTxt(x.len) + ')' : (x.len ? A.svLenTxt(x.len) : 'Any time')); return '<button type="button" data-sfsug="' + i + '" style="width: 100%; display: flex; align-items: center; gap: 12px; border: 0; ' + (i ? 'border-top: 1px solid var(--line, rgba(255, 255, 255, 0.1)); ' : '') + 'padding: 10px 14px; background: transparent; font-family: inherit; text-align: left; color: var(--tx, #F2F2F3)"><span style="width: 30px; height: 34.6px; flex: none; clip-path: path(\'' + A.hexPath(30, 34.64, 5) + '\'); background: ' + A.mixRgb(c.col, '#1C1A24', 0.74) + '; color: ' + c.col + '; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + A.iconBody(x.ic) + '</svg></span><span style="display: flex; flex-direction: column; gap: 1px"><span style="font-size: 11px; color: var(--sec, #8E8E93)">' + tm + '</span><span style="font-size: 15px; font-weight: 600">' + esc(x.t) + '</span></span></button>'; }).join('') + '</div>';
+};
+const ICS = ['run', 'dumbbell', 'yoga', 'meditation', 'bike', 'swimming', 'walk', 'heartbeat', 'book', 'school', 'language', 'notebook', 'code', 'brain', 'music', 'guitar-acoustic', 'palette', 'camera', 'phone', 'email', 'users', 'briefcase', 'broom', 'cart', 'chef-hat', 'coffee', 'water', 'bed', 'alarm', 'pill', 'tooth', 'spa', 'pig-money', 'plane', 'heart', 'target', 'calendar-check', 'star', 'flame', 'trophy'];
+const icGrid = () => '<div data-sfig="1" style="' + card + '; display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; padding: 10px; margin-bottom: 18px">' + ICS.map((kx) => '<button type="button" data-sfic="' + kx + '" aria-label="' + kx + '" style="height: 38px; border: 0; border-radius: 12px; padding: 0; background: ' + (kx === icon() ? 'rgba(255, 255, 255, 0.14)' : 'transparent') + '; color: ' + (kx === icon() ? C().col : 'var(--tx2, #C9C9D1)') + '; display: flex; align-items: center; justify-content: center"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + A.iconBody(kx) + '</svg></button>').join('') + '</div>';
+const durs = [1, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180];
+const dLab = (n, on) => n < 60 ? n + (on ? 'm' : '') : (n === 90 ? '1.5h' : (n % 60 ? Math.floor(n / 60) + 'h ' + (n % 60) + 'm' : (n / 60) + 'h'));
+const rowB = (attr, ic, l, r) => '<button type="button" ' + attr + ' style="width: 100%; display: flex; align-items: center; gap: 12px; border: 0; padding: 14px 16px; background: transparent; font-family: inherit; text-align: left; color: var(--tx, #F2F2F3)"><span style="display: flex; color: ' + C().col + '">' + ic + '</span><span style="flex: 1; font-size: 15px">' + l + '</span><span style="font-size: 13.5px; color: var(--sec, #8E8E93); display: flex; align-items: center; gap: 2px">' + r + this.svIco('M9 6l6 6l-6 6', 16, 2.2) + '</span></button>';
+const CAL = this.svIco('M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2zM16 3v4M8 3v4M4 11h16', 20, 2), CLK = this.svIco('M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 7v5l3 3', 20, 2);
+const body = () => {
+if (st.step === 1) return chipsHtml() + '<div data-sfsugs="1">' + sugHtml() + '</div>';
+if (st.type === 'strat' && st.step === 2) return '<div style="font-size: 12px; font-weight: 600; color: var(--sec, #8E8E93); margin: 0 0 4px 4px">The detailed plan</div><div style="font-size: 12px; line-height: 1.4; color: var(--sec, #8E8E93); margin: 0 0 10px 4px">How, when and where you&rsquo;ll do the tasks so they take the least effort.</div><textarea data-sfwhy="1" rows="6" aria-label="The plan" placeholder="Plan" style="width: 100%; box-sizing: border-box; ' + card + '; border: 0; padding: 14px 16px; font-family: inherit; font-size: 15px; line-height: 1.4; color: var(--tx, #F2F2F3); resize: none; outline: none">' + esc(st.why) + '</textarea>';
+if (st.type === 'dream' && st.step === 2) return '<div style="font-size: 12px; font-weight: 600; color: var(--sec, #8E8E93); margin: 0 0 10px 4px">Why it matters</div><textarea data-sfwhy="1" rows="4" aria-label="Why it matters" placeholder="Vision" style="width: 100%; box-sizing: border-box; ' + card + '; border: 0; padding: 14px 16px; font-family: inherit; font-size: 15px; line-height: 1.4; color: var(--tx, #F2F2F3); resize: none; outline: none">' + esc(st.why) + '</textarea>';
+if (st.type === 'goal' && st.step === 2) { const f = (k, l, ph, num) => '<label style="display: flex; align-items: center; gap: 12px; padding: 14px 16px"><span style="flex: 1; font-size: 15px">' + l + '</span><input data-sfg="' + k + '" type="' + (num ? 'number' : 'text') + '"' + (num ? ' inputmode="decimal"' : '') + ' aria-label="' + l + '" place' + 'holder="' + ph + '" value="' + esc(st[k]) + '" style="width: 120px; border: 0; background: transparent; text-align: right; font-family: inherit; font-size: 15px; font-weight: 600; color: ' + C().col + '; outline: none"></label>'; return '<div style="font-size: 12px; font-weight: 600; color: var(--sec, #8E8E93); margin: 0 0 10px 4px">How you\u2019ll measure it</div><div style="' + card + '; overflow: hidden; margin-bottom: 14px">' + f('gs', 'Start', '0', 1) + '<div style="height: 1px; margin-left: 16px; background: var(--line, rgba(255, 255, 255, 0.1))"></div>' + f('gt', 'Target', '42', 1) + '<div style="height: 1px; margin-left: 16px; background: var(--line, rgba(255, 255, 255, 0.1))"></div>' + f('gu', 'Unit', 'km', 0) + '</div><div data-sfgp="1" style="' + card + '; padding: 14px 16px"></div>'; }
+if (st.step === 2) {
+return '<div style="' + card + '; overflow: hidden; margin-bottom: 20px">' + rowB('data-sfdate="1"', CAL, dateTxt(st.date), relDay(st.date)) + '</div>'
++ '<div style="display: flex; align-items: center; margin: 0 4px 8px"><span style="flex: 1; font-size: 16px; font-weight: 700">Time</span><button type="button" data-sfany="1" aria-pressed="' + (st.any ? 'true' : 'false') + '" style="height: 28px; padding: 0 12px; border-radius: 14px; border: 0; margin-right: 8px; background: ' + (st.any ? this.theme().grad : 'var(--card, rgba(255, 255, 255, 0.08))') + '; color: ' + (st.any ? '#0B0B12' : 'var(--tx2, #C9C9D1)') + '; font-family: inherit; font-size: 12px; font-weight: 700">Any time</button></div>'
++ '<div style="position: relative; ' + card + '; height: 182px; margin-bottom: 22px; overflow: hidden; transition: opacity 0.25s ease; opacity: ' + (st.any ? 0.35 : 1) + '; pointer-events: ' + (st.any ? 'none' : 'auto') + '"><div data-sfwh="1" class="noscr" style="position: absolute; inset: 0; overflow-y: auto; scroll-snap-type: y mandatory; padding: 72px 0"></div><div data-sfpill="1" aria-hidden="true" style="position: absolute; left: 50%; top: 72px; width: 168px; height: 38px; margin-left: -84px; border-radius: 19px; background: ' + C().grad + '; color: #0B0B12; display: flex; align-items: center; justify-content: center; font-family: \'Source Code Pro\', ui-monospace, monospace; font-size: 14px; font-weight: 700; pointer-events: none"></div></div>'
++ '<div style="display: flex; align-items: center; margin: 0 4px 8px"><span style="flex: 1; font-size: 16px; font-weight: 700">Duration</span><button type="button" data-sfdmore="1" aria-label="Any length" style="width: 28px; height: 28px; border-radius: 14px; border: 0; padding: 0; background: var(--card, rgba(255, 255, 255, 0.08)); color: var(--tx2, #C9C9D1); display: flex; align-items: center; justify-content: center; transition: opacity 0.25s ease; opacity: ' + (st.any ? 0.35 : 1) + '; pointer-events: ' + (st.any ? 'none' : 'auto') + '">' + this.svIco('M5 12h.01M12 12h.01M19 12h.01', 18, 3.2) + '</button></div>'
++ '<div data-sfdurs="1" class="noscr" style="' + card + '; display: flex; overflow-x: auto; padding: 5px; gap: 2px; transition: opacity 0.25s ease; opacity: ' + (st.any ? 0.35 : 1) + '; pointer-events: ' + (st.any ? 'none' : 'auto') + '">' + (durs.indexOf(st.len) >= 0 ? durs : durs.concat([st.len]).sort((x, y) => x - y)).map((n) => { const on = n === st.len; return '<button type="button" data-sfdur="' + n + '" style="height: 38px; min-width: 50px; flex: none; padding: 0 10px; border-radius: 19px; border: 0; background: ' + (on ? C().grad : 'transparent') + '; color: ' + (on ? '#0B0B12' : 'var(--sec, #8E8E93)') + '; font-family: inherit; font-size: 13.5px; font-weight: ' + (on ? 700 : 500) + '">' + dLab(n, on) + '</button>'; }).join('') + '</div>';
+}
+const DN = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+return '<div style="' + card + '; overflow: hidden; margin-bottom: 14px">' + rowB('data-sfdate="1"', CAL, dateTxt(st.date), relDay(st.date)) + '<div style="height: 1px; margin-left: 48px; background: var(--line, rgba(255, 255, 255, 0.1))"></div>' + rowB('data-sfback="2"', CLK, st.any ? 'Any time' : st.time + '–' + end(), st.any ? '' : A.svLenTxt(st.len)) + '</div>'
++ '<div style="' + card + '; padding: 14px 16px; margin-bottom: 14px"><div style="display: flex; align-items: center; gap: 10px; margin-bottom: 12px"><span style="display: flex; color: ' + C().col + '">' + this.svIco('M4 12v-3a3 3 0 0 1 3 -3h13m-3 -3l3 3l-3 3M20 12v3a3 3 0 0 1 -3 3h-13m3 3l-3 -3l3 -3', 20, 2) + '</span><span style="flex: 1; font-size: 15px">Repeat</span><span data-sfrep="1" style="font-size: 13.5px; color: var(--sec, #8E8E93)">' + A.remDays(st.days) + '</span></div><div style="display: flex; justify-content: space-between">' + DN.map((n, i) => '<button type="button" data-sfday="' + i + '" aria-pressed="' + (st.days[i] ? 'true' : 'false') + '" style="width: 40px; height: 46.2px; border: 0; padding: 0; clip-path: path(\'' + A.hexPath(40, 46.19, 7) + '\'); background: ' + (st.days[i] ? C().grad : 'rgba(255, 255, 255, 0.08)') + '; color: ' + (st.days[i] ? '#0B0B12' : 'var(--sec, #8E8E93)') + '; font-family: inherit; font-size: 13.5px; font-weight: 700">' + n + '</button>').join('') + '</div></div>'
++ (st.type === 'task' ? '<div style="' + card + '; padding: 14px 16px; display: flex; align-items: center; gap: 12px"><span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px">Points</span><span data-sfptl="1" style="font-size: 12px; color: var(--sec, #8E8E93)">A full week adds ' + st.pts + ' to ' + esc(A.statOf(st.stat).name) + '.</span></span><button type="button" data-sfpt="-1" aria-label="Fewer points" style="width: 36px; height: 36px; border-radius: 18px; border: 0; padding: 0; background: rgba(255, 255, 255, 0.1); color: var(--tx, #F2F2F3); font-family: inherit; font-size: 17px">−</button><span data-sfptv="1" style="min-width: 28px; text-align: center; font-size: 17px; font-weight: 700">' + st.pts + '</span><button type="button" data-sfpt="1" aria-label="More points" style="width: 36px; height: 36px; border-radius: 18px; border: 0; padding: 0; background: rgba(255, 255, 255, 0.1); color: var(--tx, #F2F2F3); font-family: inherit; font-size: 17px">+</button></div>' : '');
+};
+// time wheel: start times scroll under a pill that shows start to end
+const durPick = () => {
+// the ••• by Duration: pick any length in hours and minutes
+if (Q('[data-sfdp]')) return;
+const IH = 38, H0 = Math.min(12, Math.floor(st.len / 60)), M0 = Math.round((st.len % 60) / 5) % 12;
+const col = (k, n, f, i0) => { let h = ''; for (let i = 0; i < n; i++) h += '<div data-dpi="' + i + '" style="height: ' + IH + 'px; scroll-snap-align: center; display: flex; align-items: center; justify-content: center; font-family: \'Source Code Pro\', ui-monospace, monospace; font-size: 15px; color: var(--tx, #F2F2F3)">' + f(i) + '</div>'; return '<div data-dpc="' + k + '" data-i0="' + i0 + '" class="noscr" style="position: relative; z-index: 1; flex: 1; height: 190px; overflow-y: auto; scroll-snap-type: y mandatory; padding: 76px 0; box-sizing: border-box">' + h + '</div>'; };
+const d = document.createElement('div'); d.setAttribute('data-sfdp', '1');
+d.style.cssText = 'position: absolute; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.45); display: flex; flex-direction: column; justify-content: flex-end';
+d.innerHTML = '<div data-dpcard="1" role="dialog" aria-label="Duration" style="background: var(--bg2, #1C1A24); border-radius: 28px 28px 0 0; padding: 18px 20px 34px">'
++ '<div style="display: flex; align-items: center; margin-bottom: 10px"><span style="flex: 1; font-size: 16px; font-weight: 700">Duration</span><span data-dpv="1" style="font-size: 13.5px; color: var(--sec, #8E8E93)"></span></div>'
++ '<div style="position: relative; display: flex; gap: 8px; margin-bottom: 18px"><div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 76px; height: ' + IH + 'px; border-radius: 19px; background: rgba(255, 255, 255, 0.1)"></div>'
++ col('h', 13, (i) => i + ' h', H0) + col('m', 12, (i) => (i * 5) + ' min', M0) + '</div>'
++ '<button type="button" data-dpok="1" style="width: 100%; height: 54px; border-radius: 27px; border: 0; background: ' + C().grad + '; color: #0B0B12; font-family: inherit; font-size: 15px; font-weight: 700">Done</button></div>';
+ov.appendChild(d);
+const cs = d.querySelectorAll('[data-dpc]'), val = () => { const v = []; cs.forEach((c) => v.push(Math.max(0, Math.round(c.scrollTop / IH)))); return Math.max(5, Math.min(12, v[0]) * 60 + Math.min(11, v[1]) * 5); };
+const fade = () => cs.forEach((c) => { const k = c.scrollTop / IH; c.querySelectorAll('[data-dpi]').forEach((e) => { const dd = Math.abs(+e.getAttribute('data-dpi') - k); e.style.opacity = String(Math.max(0.15, 1 - dd * 0.32)); }); });
+const show = () => { d.querySelector('[data-dpv]').textContent = A.svLenTxt(val()); fade(); };
+cs.forEach((c) => { c.scrollTop = +c.getAttribute('data-i0') * IH; let rf = 0; c.addEventListener('scroll', () => { if (rf) return; rf = requestAnimationFrame(() => { rf = 0; show(); }); }, { passive: true }); });
+show();
+const cardEl = d.querySelector('[data-dpcard]');
+if (d.animate) { d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease' }); cardEl.animate([{ transform: 'translateY(100%)' }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(0.25, 1, 0.5, 1)' }); }
+const shut = (ok) => {
+if (ok) { st.len = val(); render(0); paintHead(false); }
+if (!d.animate) { d.remove(); return; }
+d.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease', fill: 'forwards' }); cardEl.animate([{ transform: 'none' }, { transform: 'translateY(100%)' }], { duration: 240, easing: 'ease-in', fill: 'forwards' }).onfinish = () => d.remove();
+};
+d.addEventListener('click', (e) => {
+e.stopPropagation();
+const t = e.target;
+if (t.closest('[data-dpok]')) { shut(1); return; }
+const it = t.closest('[data-dpi]'); if (it) { const c = it.closest('[data-dpc]'); c.scrollTo({ top: +it.getAttribute('data-dpi') * IH, behavior: 'smooth' }); return; }
+if (!t.closest('[data-dpcard]')) shut(0);
+});
+};
+const wheel = () => {
+const W = Q('[data-sfwh]'); if (!W) return;
+const stp = 15, n = 1440 / stp, IH = 38;
+let h = ''; for (let i = 0; i < n; i++) h += '<div data-sfwi="' + i + '" style="height: ' + IH + 'px; scroll-snap-align: center; display: flex; align-items: center; justify-content: center; font-family: \'Source Code Pro\', ui-monospace, monospace; font-size: 13.5px; color: var(--tx2, #C9C9D1)">' + A.hhmm(i * stp) + '</div>';
+W.innerHTML = h;
+const m0 = A.mins(st.time) || 0, i0 = Math.round(m0 / stp) % n; if (!st.typed) st.time = A.hhmm(i0 * stp);
+W.scrollTop = i0 * IH;
+const pill = Q('[data-sfpill]');
+const fade = () => { const c = W.scrollTop / IH; W.querySelectorAll('[data-sfwi]').forEach((e) => { const dd = Math.abs(+e.getAttribute('data-sfwi') - c); if (dd < 4) e.style.opacity = String(Math.max(0.12, 1 - dd * 0.3)); }); };
+const upd = () => { if (Date.now() < (W._hold || 0)) return; const i = Math.max(0, Math.min(n - 1, Math.round(W.scrollTop / IH))); if (st.typed && A.hhmm(i * stp) !== A.hhmm(Math.round((A.mins(st.time) || 0) / stp) % n * stp)) st.typed = 0; if (!st.typed) st.time = A.hhmm(i * stp); pill.textContent = st.time + '–' + end(); Q('[data-sftm]').textContent = range(); };
+pill.textContent = st.time + '–' + end(); fade();
+let raf = 0; W.addEventListener('scroll', () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; fade(); upd(); }); }, { passive: true });
+W.addEventListener('click', (e) => { const it = e.target.closest && e.target.closest('[data-sfwi]'); if (it) { e.stopPropagation(); const k = +it.getAttribute('data-sfwi'); if (k === Math.round(W.scrollTop / IH)) typeTime(); else W.scrollTo({ top: k * IH, behavior: 'smooth' }); } });
+const typeTime = () => {
+// tap the time itself to type any minute
+if (pill.querySelector('input')) return;
+pill.style.pointerEvents = 'auto'; pill.innerHTML = '<input data-sftt="1" type="text" inputmode="numeric" maxlength="5" aria-label="Time" autocomplete="off" value="' + st.time + '" style="width: 100%; height: 100%; border: 0; background: transparent; text-align: center; font-family: inherit; font-size: inherit; font-weight: inherit; color: inherit; outline: none; caret-color: #0B0B12">';
+const I = pill.querySelector('input'); try { I.focus(); I.select(); } catch (err) {}
+I.addEventListener('input', () => { const dg = I.value.replace(/\D/g, '').slice(0, 4); I.value = dg.length > 2 ? dg.slice(0, dg.length - 2) + ':' + dg.slice(-2) : dg; });
+const fin = () => { if (!I.isConnected) return; const dg = I.value.replace(/\D/g, ''); let hh = -1, mm = -1; if (dg.length <= 2 && dg) { hh = +dg; mm = 0; } else if (dg.length >= 3) { hh = +dg.slice(0, dg.length - 2); mm = +dg.slice(-2); } if (hh >= 0 && hh < 24 && mm >= 0 && mm < 60) { st.time = A.hhmm(hh * 60 + mm); st.typed = 1; W._hold = Date.now() + 700; W.scrollTo({ top: Math.round((hh * 60 + mm) / stp) % n * IH, behavior: 'smooth' }); } pill.style.pointerEvents = 'none'; pill.textContent = st.time + '\u2013' + end(); Q('[data-sftm]').textContent = range(); };
+I.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); I.blur(); } });
+I.addEventListener('blur', fin);
+};
+};
+const durScroll = (sm) => { const D = Q('[data-sfdurs]'), b = D && D.querySelector('[data-sfdur="' + st.len + '"]'); if (b) D.scrollTo({ left: Math.max(0, b.offsetLeft - D.clientWidth / 2 + b.offsetWidth / 2), behavior: sm ? 'smooth' : 'auto' }); };
+const gprev = () => { const g = Q('[data-sfgp]'); if (!g) return; const a = +st.gs || 0, b = +st.gt || 0, u = st.gu || '', pc = b !== a ? Math.max(0, Math.min(1, 0.43)) : 0; g.innerHTML = '<div style="font-size: 11px; color: var(--sec, #8E8E93); margin-bottom: 8px">It will show like this</div><div style="display: flex; justify-content: space-between; font-size: 13.5px; font-weight: 600; margin-bottom: 8px"><span>' + esc(st.t || 'Goal') + '</span><span style="color: ' + C().col + '">' + a + ' / ' + (st.gt === '' ? '\u2013' : b) + (u ? ' ' + esc(u) : '') + '</span></div><div style="height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.1); overflow: hidden"><div style="width: ' + (st.gt === '' ? 0 : 6) + '%; height: 100%; border-radius: 4px; background: ' + C().grad + '"></div></div>'; };
+const render = (dir) => {
+GO.textContent = st.step < MX() ? 'Continue' : ({ act: 'Create Action', task: 'Create Stat Task', dream: 'Create Dream', goal: 'Create Goal', strat: 'Create Strategy' })[st.type];
+const put = () => { B.innerHTML = body(); if (st.step === 2 && TT()) { wheel(); durScroll(false); } if (st.type === 'goal' && st.step === 2) gprev(); };
+if (!dir || !B.animate) { put(); return; }
+B.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(' + (-dir * 26) + 'px)' }], { duration: 150, easing: 'ease-in' }).onfinish = () => { put(); B.scrollTop = 0; B.animate([{ opacity: 0, transform: 'translateX(' + (dir * 26) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: 'cubic-bezier(0.25, 1, 0.5, 1)' }); };
+};
+const goStep = (n) => { const dir = n > st.step ? 1 : -1; st.step = n; if (n > 1) { try { IN.blur(); } catch (e) {} } paintHead(false); render(dir); };
+paintHead(false); render(0);
+// slide up like a sheet, the page behind dims
+const kb = () => { let px = document.querySelector('[data-kbproxy]'); if (!px) { px = document.createElement('input'); px.type = 'text'; px.setAttribute('data-kbproxy', '1'); px.setAttribute('aria-hidden', 'true'); px.tabIndex = -1; px.style.cssText = 'position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; font-size: 14px; pointer-events: none'; document.body.appendChild(px); } try { px.focus({ preventScroll: true }); } catch (e) {} };
+kb();
+requestAnimationFrame(() => requestAnimationFrame(() => {
+Q('[data-sfbg]').style.opacity = '1';
+P.animate([{ transform: 'translateY(100%)', borderRadius: '44px 44px 0 0' }, { transform: 'translateY(0)', borderRadius: '0px' }], { duration: 520, easing: 'cubic-bezier(0.3, 1.08, 0.45, 1)', fill: 'forwards' }).onfinish = () => { P.style.transform = 'none'; P.style.borderRadius = '0px'; P.getAnimations().forEach((a) => a.cancel()); };
+}));
+setTimeout(() => { try { IN.focus({ preventScroll: true }); } catch (e) {} }, 380);
+// keep the button just above the keyboard
+const vv = window.visualViewport;
+const lift = () => { if (!vv || !ov.isConnected) return; const kbh = Math.max(0, window.innerHeight - vv.height - vv.offsetTop) / A.svK(); GO.style.bottom = Math.max(34, kbh + 12).toFixed(0) + 'px'; };
+if (vv) { vv.addEventListener('resize', lift); vv.addEventListener('scroll', lift); }
+const close = (toEl) => {
+if (ov._c) return; ov._c = 1;
+try { IN.blur(); } catch (e) {}
+if (vv) { vv.removeEventListener('resize', lift); vv.removeEventListener('scroll', lift); }
+Q('[data-sfbg]').style.opacity = '0';
+const fin = () => ov.remove();
+if (toEl) {
+// shrink the sheet down into the new row
+const k = A.svK(), rr = root.getBoundingClientRect(), r = toEl.getBoundingClientRect();
+const tx = (r.left - rr.left) / k, ty = (r.top - rr.top) / k, sx = Math.max(0.05, r.width / k / 390), sy = Math.max(0.03, r.height / k / ((root.clientHeight) || 844));
+P.getAnimations().forEach((a) => a.cancel());
+P.style.transformOrigin = '0 0';
+P.animate([{ transform: 'translate(0, 0) scale(1, 1)', borderRadius: '0px', opacity: 1, filter: 'blur(0)' }, { transform: 'translate(' + tx.toFixed(1) + 'px, ' + ty.toFixed(1) + 'px) scale(' + sx.toFixed(3) + ', ' + sy.toFixed(3) + ')', borderRadius: '60px', opacity: 0, filter: 'blur(8px)' }], { duration: 440, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' }).onfinish = fin;
+if (toEl.animate) toEl.animate([{ opacity: 0, transform: 'scale(0.92)' }, { opacity: 0, transform: 'scale(0.92)', offset: 0.45 }, { opacity: 1, transform: 'scale(1.03)', offset: 0.8 }, { opacity: 1, transform: 'none' }], { duration: 760, easing: 'ease-out' });
+} else {
+P.getAnimations().forEach((a) => a.cancel());
+P.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(100%)' }], { duration: 320, easing: 'cubic-bezier(0.5, 0, 0.75, 0.4)', fill: 'forwards' }).onfinish = fin;
+}
+};
+const create = () => {
+if (!TT()) {
+const nm = st.t.trim() || ({ dream: 'New dream', goal: 'New goal', strat: 'New strategy' })[st.type];
+if (st.type === 'dream') { s.ch.addType = 'dream'; s.txt.dn = nm; s.txt.cicon = icon(); s.ch.col = st.col; if (st.hex) s.txt.chex = st.hex; else delete s.txt.chex; A.commitAdd(); const d = s.dreams[s.dreams.length - 1]; if (d && st.why.trim()) { A.ddInit(); A.ddOf(d.id).why = st.why.trim(); } A.save(); A.hydrate(); }
+else if (st.type === 'strat') { A.ddInit(); A.ddOf(st.dream).strat.push({ id: A.uid('s'), t: nm, d: st.why.trim(), g: '', lb: '' }); A.save(); A.hydrate(); }
+else { s.ch.addType = 'goal'; s.ch.adream = st.dream; s.txt.gn = nm; A.commitAdd(); const R = A.ddOf(st.dream), g = R.goals[R.goals.length - 1]; if (g) { if (st.gs !== '') { g.start = +st.gs || 0; g.cur = g.start; } if (st.gt !== '') g.target = +st.gt; g.unit = st.gu.trim(); } A.save(); A.hydrate(); }
+close(null); return;
+}
+const t = st.t.trim() || (st.type === 'task' ? 'New stat task' : 'New action'), from = A.dayIso(st.date), tm = st.any ? '' : st.time, ln = st.any ? 0 : st.len, en = st.any ? '' : end();
+let id;
+if (st.type === 'act') { A.ddInit(); id = A.uid('a'); A.ddOf(st.dream).acts.push({ id: id, t: t, time: tm, len: ln, end: en, endOn: en ? 1 : 0, days: st.days.slice(), from: from, s: '', made: 1, ic: st.ic || '', hex: st.hex || '' }); s.ch.adream = st.dream; s.focus[st.dream] = 1; }
+else { id = 't' + Date.now().toString(36); s.tasks.push({ id: id, t: t, stat: st.stat, pts: st.pts, time: tm, len: ln, end: en, endOn: en ? 1 : 0, days: st.days.slice(), from: from, made: 1 }); s.ch.cstat = st.stat; s.num.cpts = st.pts; }
+const here = !!root.querySelector(st.type === 'act' ? '[data-list="acts"]' : '[data-list="tasks"]');
+if (here && st.date !== (s.num.doff ?? 0)) { A.save(); A.svAct('dayo:' + st.date); } else { A.save(); A.hydrate(); }
+const el = here ? root.querySelector('[data-row="' + id + '"]') : null;
+const dl = el ? this.svReveal(el) : 0;
+setTimeout(() => close(el && el.offsetParent ? el : null), dl);
+};
+IN.addEventListener('input', () => {
+st.t = IN.value;
+if ((st.type === 'act' || st.type === 'dream') && !st.icSet) { const g = A.svGuess(st.t); if ((g || '') !== st.ic) { st.ic = g; paintHead(false); pulseIcon(); } }
+const sg = Q('[data-sfsugs]'); if (sg) sg.innerHTML = sugHtml();
+});
+IN.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (st.step === 1 && !noD()) goStep(2); } });
+B.addEventListener('input', (e) => { const w = e.target.closest && e.target.closest('[data-sfwhy]'); if (w) st.why = w.value; const g = e.target.closest && e.target.closest('[data-sfg]'); if (g) { st[g.getAttribute('data-sfg')] = g.value; gprev(); } });
+GO.addEventListener('pointerdown', () => { GO.style.transform = 'scale(0.97)'; });
+['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => GO.addEventListener(ev, () => { GO.style.transform = ''; }));
+ov.addEventListener('click', (e) => {
+const t = e.target.closest ? e.target : null; if (!t) return;
+if (t.closest('[data-sfin]')) return;
+e.preventDefault(); e.stopPropagation();
+if (t === Q('[data-sfbg]') || t.closest('[data-sfx]')) { close(null); return; }
+if (t.closest('[data-sfgo]')) { if (noD()) return; if (st.step < MX()) goStep(st.step + 1); else create(); return; }
+const cl = t.closest('[data-sfcol]'); if (cl) { st.col = +cl.getAttribute('data-sfcol'); paintHead(true); render(0); return; }
+if (t.closest('[data-sfwhy]') || t.closest('[data-sfg]')) return;
+const ty = t.closest('[data-sft]'); if (ty) { const v = ty.getAttribute('data-sft'); if (v !== st.type) { st.type = v; if (v === 'task') st.ic = st.icSet ? st.ic : ''; else if (!st.icSet) st.ic = A.svGuess(st.t); if (st.step > MX()) st.step = MX(); if (!TT() && st.step === 2) { paintHead(true); render(0); } IN.placeholder = PH[v]; paintHead(true); pulseIcon(); render(0); } return; }
+if (t.closest('[data-sfi]')) { if (st.type === 'act' || st.type === 'dream') { try { IN.blur(); } catch (err) {} A.svPick({ ic: icon(), hex: C().col, name: st.t, onPick: (k, hx) => { if (k) { st.ic = k; st.icSet = 1; } if (hx) st.hex = hx; paintHead(!!hx); if (k) pulseIcon(); if (hx && st.step === 2) render(0); } }); } return; }
+const ic = t.closest('[data-sfic]'); if (ic) { st.ic = ic.getAttribute('data-sfic'); st.icSet = 1; ov._ig = 0; paintHead(false); pulseIcon(); render(0); return; }
+const dr = t.closest('[data-sfdream]'); if (dr) { st.dream = dr.getAttribute('data-sfdream'); st.dSet = 1; paintHead(true); render(0); return; }
+const sa = t.closest('[data-sfstat]'); if (sa) { st.stat = sa.getAttribute('data-sfstat'); paintHead(true); pulseIcon(); render(0); return; }
+const sg = t.closest('[data-sfsug]');
+if (sg) { const x = sugList()[+sg.getAttribute('data-sfsug')]; if (x) { st.t = x.t; IN.value = x.t; if (x.ic) { st.ic = x.ic; st.icSet = 1; } if (x.time) st.time = x.time; if (x.len) st.len = x.len; if ((x.ty === 'task' || x.ty === 'act') && TT()) st.type = x.ty; paintHead(true); pulseIcon(); goStep(2); } return; }
+if (t.closest('[data-sfdate]')) { A.svCal({ off: st.date, cb: (o) => { st.date = Math.max(0, o); render(0); paintHead(false); } }); return; }
+if (t.closest('[data-sfany]')) { st.any = st.any ? 0 : 1; paintHead(false); render(0); return; }
+if (t.closest('[data-sfdmore]')) { durPick(); return; }
+const du = t.closest('[data-sfdur]'); if (du) { st.len = +du.getAttribute('data-sfdur'); const D = Q('[data-sfdurs]'); D.querySelectorAll('[data-sfdur]').forEach((b) => { const n = +b.getAttribute('data-sfdur'), on = n === st.len; b.style.background = on ? C().grad : 'transparent'; b.style.color = on ? '#0B0B12' : 'var(--sec, #8E8E93)'; b.style.fontWeight = on ? '700' : '500'; b.textContent = dLab(n, on); }); if (du.animate) du.animate([{ transform: 'scale(0.86)' }, { transform: 'scale(1)' }], { duration: 260, easing: 'cubic-bezier(0.3, 1.4, 0.5, 1)' }); durScroll(true); const pl = Q('[data-sfpill]'); if (pl) pl.textContent = st.time + '–' + end(); Q('[data-sftm]').textContent = range(); return; }
+const bk = t.closest('[data-sfback]'); if (bk) { goStep(+bk.getAttribute('data-sfback')); return; }
+const dy = t.closest('[data-sfday]'); if (dy) { const i = +dy.getAttribute('data-sfday'); st.days[i] = st.days[i] ? 0 : 1; if (!st.days.some(Boolean)) st.days[i] = 1; const on = !!st.days[i]; dy.setAttribute('aria-pressed', on ? 'true' : 'false'); dy.style.background = on ? C().grad : 'rgba(255, 255, 255, 0.08)'; dy.style.color = on ? '#0B0B12' : 'var(--sec, #8E8E93)'; if (dy.animate) dy.animate([{ transform: 'scale(0.85)' }, { transform: 'scale(1)' }], { duration: 280, easing: 'cubic-bezier(0.3, 1.4, 0.5, 1)' }); Q('[data-sfrep]').textContent = A.remDays(st.days); return; }
+const pt = t.closest('[data-sfpt]'); if (pt) { st.pts = Math.max(1, Math.min(20, st.pts + +pt.getAttribute('data-sfpt'))); Q('[data-sfptv]').textContent = st.pts; Q('[data-sfptl]').textContent = 'A full week adds ' + st.pts + ' to ' + A.statOf(st.stat).name + '.'; return; }
+});
+}
+vsSkin(el, name) {
+// every editor sheet wears the planner's look: full screen, coloured header with the hexagon and the name, the main button at the bottom
+// only things that have an icon of their own show one, and it is the thing you tap to change it
+const SK = { aedit: ['[data-af="t"]', 'act'], tedit: ['[data-taskf="t"]', 'task'], dedit: ['[data-ddf="name"]', 'dream'], gedit: ['[data-gf="t"]', ''], stedit: ['[data-sf="t"]', ''], ckedit: ['', ''], mledit: ['[data-mlf="t"]', ''], pedit: ['[data-mef="name"]', 'photo'], rem: ['[data-remf="t"]', ''], statedit: ['[data-statf="name"]', ''] };
+const cfg = SK[name], sec = el && el.firstElementChild; if (!cfg || !sec) return;
+if (!sec._vs) {
+sec._vs = 1;
+const kids = Array.prototype.slice.call(sec.children);
+const handle = kids[0] && kids[0].getAttribute('aria-hidden') === 'true' && !kids[0].children.length ? kids[0] : null;
+const head = kids.filter((k) => k !== handle && k.tagName === 'DIV' && k.querySelector('[data-act="sheet:close"]'))[0];
+const titleEl = head && head.querySelector('span');
+const vedit = head && head.querySelector('[data-vedit]');
+const inp = cfg[0] ? sec.querySelector(cfg[0]) : null;
+const els = kids.filter((k) => k.tagName !== 'STYLE');
+let bar = els[els.length - 1];
+if (bar && bar.tagName === 'BUTTON' && bar !== head) { const w = document.createElement('div'); sec.insertBefore(w, bar); w.appendChild(bar); kids.splice(kids.indexOf(bar), 1, w); bar = w; }
+if (!bar || bar === head || bar.tagName !== 'DIV' || !bar.querySelector('button') || bar.querySelector('input, textarea, select, [data-list]')) bar = null;
+sec.style.cssText += '; position: absolute; left: 0; right: 0; top: 0; bottom: 0; max-height: none; margin: 0; padding: 0; border-radius: 0; border-top: 0; background: var(--bg, #0A0A10); display: flex; flex-direction: column; gap: 0; overflow: hidden';
+const H = document.createElement('div');
+H.setAttribute('data-vsh', '1');
+H.style.cssText = 'position: relative; flex: none; padding: 58px 20px 20px; color: #0B0B12';
+H.innerHTML = '<div data-vshl="1" aria-hidden="true" style="position: absolute; inset: 0"></div><div data-vsr1="1" style="position: relative; display: flex; align-items: center; gap: 10px"><button type="button" data-act="sheet:close" aria-label="Close" style="width: 34px; height: 34px; flex: none; border-radius: 17px; border: 0; padding: 0; background: rgba(11, 11, 18, 0.16); color: #0B0B12; display: flex; align-items: center; justify-content: center">' + this.svIco('M18 6L6 18M6 6l12 12', 18, 2.6) + '</button><span style="flex: 1"></span></div>'
++ '<div style="position: relative; display: flex; align-items: center; gap: 14px; margin-top: 16px"><span data-vsi="1" style="width: 60px; height: 69.28px; flex: none; background: rgba(255, 255, 255, 0.92); clip-path: path(\'' + this.hexPath(60, 69.28, 9) + '\'); display: flex; align-items: center; justify-content: center"></span><div data-vsc="1" style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span data-vsl="1" style="font-size: 12px; font-weight: 600; opacity: 0.8"></span></div></div>';
+if (vedit) { vedit.style.cssText = 'display: none; height: 34px; padding: 0 14px 0 11px; border-radius: 17px; border: 0; background: rgba(11, 11, 18, 0.16); color: #0B0B12; font-family: inherit; font-size: 13px; font-weight: 700; align-items: center; gap: 6px'; H.querySelector('[data-vsr1]').appendChild(vedit); }
+const col = H.querySelector('[data-vsc]');
+if (inp) {
+const pv = inp.previousElementSibling; if (pv && pv !== head && pv !== handle && !pv.hasAttribute('data-bind') && !pv.querySelector('input, textarea, select, button, [data-bind]') && (pv.textContent || '').trim().length < 40 && /^(H2|H3|SPAN|LABEL|DIV|P)$/.test(pv.tagName)) pv.style.display = 'none';
+inp.style.cssText = 'width: 100%; box-sizing: border-box; border: 0; border-bottom: 1px solid rgba(11, 11, 18, 0.25); border-radius: 0; padding: 4px 0 6px; margin: 0; background: transparent; font-family: inherit; font-size: 20px; font-weight: 700; color: #0B0B12; outline: none';
+col.appendChild(inp);
+} else { const big = document.createElement('span'); big.setAttribute('data-vsbig', '1'); big.style.cssText = 'font-size: 20px; font-weight: 700'; col.appendChild(big); }
+const B = document.createElement('div');
+B.setAttribute('data-vsb', '1'); B.className = 'noscr';
+B.style.cssText = 'flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 20px ' + (bar ? 150 : 60) + 'px; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px';
+kids.forEach((k) => { if (k === handle || k === head || k === bar || k === inp) return; B.appendChild(k); });
+if (handle) handle.style.display = 'none';
+if (head) { head.style.display = 'none'; sec.appendChild(head); }
+sec.insertBefore(H, sec.firstChild);
+sec.insertBefore(B, H.nextSibling);
+if (bar) {
+sec.appendChild(bar);
+bar.setAttribute('data-vsbar', '1');
+bar.style.cssText += '; position: absolute; left: 20px; right: 20px; bottom: 34px; margin: 0; padding: 0; display: flex; gap: 10px; align-items: center; justify-content: stretch';
+const bs = Array.prototype.slice.call(bar.querySelectorAll('button'));
+bs.forEach((b, i) => {
+const del = /delete|remove/i.test(b.textContent || '');
+if (i === bs.length - 1 && !del) b.style.cssText += '; flex: 1; height: 54px; border-radius: 27px; border: 0; background: ' + this.theme().grad + '; color: #0B0B12; font-family: inherit; font-size: 16px; font-weight: 700; display: flex; align-items: center; justify-content: center';
+else b.style.cssText += '; flex: ' + (bs.length === 1 ? 1 : 'none') + '; height: 54px; padding: 0 20px; border-radius: 27px; border: 0; background: ' + (del ? 'rgba(255, 69, 58, 0.14)' : 'var(--card, rgba(255, 255, 255, 0.08))') + '; color: ' + (del ? '#FF6961' : 'var(--tx, #F2F2F3)') + '; font-family: inherit; font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center';
+b.addEventListener('pointerdown', () => { b.style.transform = 'scale(0.97)'; });
+['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => b.addEventListener(ev, () => { b.style.transform = ''; }));
+});
+}
+sec._vsT = titleEl;
+const vi0 = H.querySelector('[data-vsi]');
+if (!cfg[1] || cfg[1] === 'photo') vi0.style.display = 'none';
+if (cfg[1] === 'dream' || cfg[1] === 'act') {
+// the hexagon opens Color & Icon; no separate icon or colour buttons
+vi0.setAttribute('role', 'button'); vi0.setAttribute('aria-label', 'Colour and icon'); vi0.style.cursor = 'pointer';
+this.svBadge(vi0.parentElement, 45);
+['[data-act="icfor"]', '[data-act="wheel:cdream"]'].forEach((q) => { const b = B.querySelector(q); if (b) { b.style.display = 'none'; const row = b.parentElement; if (row && row !== B && !Array.prototype.some.call(row.children, (c) => c.style.display !== 'none')) row.style.display = 'none'; } });
+vi0.addEventListener('click', (e) => {
+e.stopPropagation();
+const s2 = this.store();
+if (cfg[1] === 'dream') { const id = this.curId(); this.svPick({ ic: this.dreamIcon(id), hex: this.dreamSolid(id), name: this.dreamName(id), onPick: (k, hx) => { if (k) this.setDream(id, 'logo', k); if (hx) this.setDream(id, 'hex', hx); this.save(); this.hydrate(); this.vsSkin(el, name); } }); return; }
+let a = null, d = this.curId(); this.allIds().forEach((id) => this.ddOf(id).acts.forEach((x) => { if (x.id === s2.txt.aCur) { a = x; d = id; } }));
+if (!a) return;
+this.svPick({ ic: a.ic || this.svGuess(a.t) || this.dreamIcon(d), hex: a.hex || this.dreamSolid(d), name: a.t, onPick: (k, hx) => { if (k) a.ic = k; if (hx) a.hex = hx; this.save(); this.hydrate(); this.vsSkin(el, name); } });
+});
+}
+if (cfg[1] === 'photo') {
+// the profile photo is the header picture: tap it to choose one; no separate placeholder icon or button
+const img = sec.querySelector('[data-meimg]'), av = img && img.parentElement && img.parentElement.parentElement, fi = sec.querySelector('input[type="file"][data-photo]'), lb = fi && fi.closest('label');
+if (av) { av.style.cssText += '; flex: none; width: 60px; height: 69.28px; cursor: pointer; transform: none'; const hx = img.parentElement; hx.style.width = '60px'; hx.style.height = '69.28px'; vi0.parentElement.insertBefore(av, vi0); av.setAttribute('role', 'button'); av.setAttribute('aria-label', 'Choose a photo'); av.addEventListener('click', () => { if (fi) fi.click(); }); }
+if (lb) lb.style.cssText = 'position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none';
+}
+}
+if ((cfg[1] === 'act' || cfg[1] === 'task') && !sec._tl) {
+// an action or stat task opens like the planner's task: its tall hexagon on the dotted timeline, the time over the name, how it repeats under it, the tick on the right, more options in the corner
+sec._tl = 1;
+const H0 = sec.querySelector('[data-vsh]'), v = H0.querySelector('[data-vsi]'), row = v.parentElement, col = row.querySelector('[data-vsc]');
+H0.style.paddingBottom = '22px';
+const ln = document.createElement('span'); ln.setAttribute('aria-hidden', 'true');
+ln.style.cssText = 'position: absolute; left: 48.5px; top: 0; bottom: 0; width: 3px; background: rgba(11, 11, 18, 0.55); -webkit-mask-image: repeating-linear-gradient(to bottom, #000 0 5px, transparent 5px 9px); mask-image: repeating-linear-gradient(to bottom, #000 0 5px, transparent 5px 9px)';
+H0.insertBefore(ln, H0.children[1]);
+const wrap = document.createElement('span'); wrap.style.cssText = 'position: relative; flex: none; width: 60px; height: 118px; display: block';
+row.insertBefore(wrap, v);
+const ring = document.createElement('span'); ring.setAttribute('aria-hidden', 'true');
+ring.style.cssText = 'position: absolute; left: -3.5px; top: -4px; width: 67px; height: 126px; background: rgba(236, 236, 240, 0.85); clip-path: path(\'' + this.hexPath(67, 126, 11) + '\')';
+wrap.appendChild(ring); wrap.appendChild(v);
+const cp = "path('" + this.hexPath(60, 118, 9) + "')";
+v.style.position = 'absolute'; v.style.left = '0'; v.style.top = '0'; v.style.height = '118px'; v.style.clipPath = cp; v.style.webkitClipPath = cp;
+const pb = row.querySelector(':scope > [data-palb]'); if (pb) pb.style.top = '94px';
+const meta = document.createElement('span'); meta.setAttribute('data-vsmeta', '1');
+meta.style.cssText = 'display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; font-weight: 600; opacity: 0.75';
+col.appendChild(meta);
+const ck = document.createElement('span'); ck.setAttribute('role', 'button'); ck.setAttribute('data-vsck', '1'); ck.setAttribute('aria-label', 'Done');
+ck.style.cssText = 'width: 30px; height: 30px; flex: none; border-radius: 15px; box-sizing: border-box; border: 2.5px solid rgba(11, 11, 18, 0.8); display: flex; align-items: center; justify-content: center; cursor: pointer';
+row.appendChild(ck);
+ck.addEventListener('click', (e) => { e.stopPropagation(); { const m0 = H0.querySelector('[data-vsmenu]'); if (m0) m0.remove(); } const s3 = this.store(), id = cfg[1] === 'act' ? s3.txt.aCur : s3.txt.tCur; this.svAct('tick:' + id); this.vsSkin(el, name); if (ck.animate) ck.animate([{ transform: 'scale(0.7)' }, { transform: 'scale(1.14)', offset: 0.6 }, { transform: 'scale(1)' }], { duration: 380, easing: 'cubic-bezier(0.3, 1.2, 0.5, 1)' }); });
+const ve = H0.querySelector('[data-vedit]'); if (ve) ve.setAttribute('data-vshide', '1');
+const more = document.createElement('span'); more.setAttribute('role', 'button'); more.setAttribute('aria-label', 'More');
+more.style.cssText = 'width: 34px; height: 34px; flex: none; border-radius: 17px; background: rgba(11, 11, 18, 0.16); color: #0B0B12; display: flex; align-items: center; justify-content: center; cursor: pointer';
+more.innerHTML = this.svIco('M5 12h.01M12 12h.01M19 12h.01', 20, 3.2);
+H0.querySelector('[data-vsr1]').appendChild(more);
+const shut = () => { const m = H0.querySelector('[data-vsmenu]'); if (m) m.remove(); };
+sec.addEventListener('click', shut);
+more.addEventListener('click', (e) => {
+e.stopPropagation();
+if (H0.querySelector('[data-vsmenu]')) { shut(); return; }
+const del = sec.querySelector('[data-vsbar] [data-act="adel"], [data-vsbar] [data-act="tdel"]'), items = [];
+if (el.hasAttribute('data-view') && ve) items.push(['edit', 'Edit', 'M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4M13.5 6.5l4 4']);
+if (del) items.push(['del', 'Delete', 'M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12M9 7v-3h6v3']);
+if (!items.length) return;
+const m = document.createElement('div'); m.setAttribute('data-vsmenu', '1'); m.className = 'glass';
+m.style.cssText = 'position: absolute; right: 20px; top: 98px; z-index: 5; min-width: 190px; padding: 6px; box-sizing: border-box; border-radius: 20px; background: color-mix(in srgb, var(--glass, rgba(40, 40, 52, 0.7)) 92%, transparent); border: 1px solid var(--line, rgba(255, 255, 255, 0.13)); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35); color: var(--tx, #F2F2F3); transform-origin: top right';
+m.innerHTML = items.map((x) => '<span role="button" data-vsmi="' + x[0] + '" style="display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; font-size: 15px; font-weight: 500; cursor: pointer; color: ' + (x[0] === 'del' ? '#FF6961' : 'inherit') + '">' + this.svIco(x[2], 20, 2) + x[1] + '</span>').join('');
+H0.appendChild(m);
+if (m.animate) m.animate([{ opacity: 0, transform: 'scale(0.85)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(0.3, 1.2, 0.5, 1)' });
+m.addEventListener('click', (ev) => { ev.stopPropagation(); const it = ev.target.closest('[data-vsmi]'); if (!it) return; m.remove(); if (it.getAttribute('data-vsmi') === 'edit') ve.click(); else if (del) del.click(); });
+});
+}
+// colour, hexagon and label for what is open right now
+const s = this.store(), cur = this.curId(), dc = this.dreamSolid(cur);
+let c = dc, g = this.dreamGrad(cur), inner = '', ic = cfg[1];
+const svgI = (k) => '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + this.iconBody(k) + '</svg>';
+const code = (t) => '<span style="font-family: \'Source Code Pro\', ui-monospace, monospace; font-size: 16px; font-weight: 700">' + t + '</span>';
+if (ic === 'act') { let a = null, d = cur; this.allIds().forEach((id) => this.ddOf(id).acts.forEach((x) => { if (x.id === s.txt.aCur) { a = x; d = id; } })); c = (a && a.hex) || this.dreamSolid(d); g = a && a.hex ? this.gradOf(a.hex) : this.dreamGrad(d); inner = svgI((a && a.ic) || this.svGuess(a && a.t) || this.dreamIcon(d)); }
+else if (ic === 'task') { const t = (s.tasks || []).filter((x) => x.id === s.txt.tCur)[0], o = this.statOf(t ? t.stat : 'PHY'); c = o.col; g = o.grad; inner = code(o.code); }
+else if (ic === 'stat') { const o = this.statOf(this.statDef()[s.txt.stCur] ? s.txt.stCur : 'PHY'); c = o.col; g = o.grad; inner = code(o.code); }
+else if (ic === 'dream') inner = svgI(this.dreamIcon(cur));
+else if (ic === 'user' || ic === 'alarm') { c = this.theme().accent; g = this.theme().grad; inner = svgI(ic === 'user' ? 'account-tie' : 'alarm'); }
+else inner = svgI(ic);
+const H = sec.querySelector('[data-vsh]');
+H.querySelector('[data-vshl]').style.background = g;
+const vi = H.querySelector('[data-vsi]'); vi.innerHTML = inner; vi.style.color = c;
+const lab = sec._vsT ? (sec._vsT.textContent || '').trim() : '';
+H.querySelector('[data-vsl]').textContent = lab;
+const big = H.querySelector('[data-vsbig]'); if (big) { big.textContent = lab; H.querySelector('[data-vsl]').textContent = ''; }
+const bar = sec.querySelector('[data-vsbar]'); if (bar) bar.querySelectorAll('button').forEach((b, i, all) => { if (i === all.length - 1 && !/delete|remove/i.test(b.textContent || '')) b.style.background = g; });
+if (ic === 'act' || ic === 'task') {
+const id = ic === 'act' ? s.txt.aCur : s.txt.tCur; let it = null;
+if (ic === 'act') this.allIds().forEach((d) => this.ddOf(d).acts.forEach((x) => { if (x.id === id) it = x; })); else it = (s.tasks || []).filter((x) => x.id === id)[0] || null;
+vi.style.background = this.mixRgb(c, '#1C1A24', 0.74);
+const st0 = it && it.time ? this.mins(it.time) : null, ln = it ? +it.len || 0 : 0;
+H.querySelector('[data-vsl]').textContent = st0 === null ? 'Any time' : it.time + (ln ? '–' + this.hhmm(st0 + ln) : '');
+H.querySelector('[data-vsmeta]').innerHTML = this.svIco('M4 12v-3a3 3 0 0 1 3 -3h13m-3 -3l3 3l-3 3M20 12v3a3 3 0 0 1 -3 3h-13m3 3l-3 -3l3 -3', 16, 2.2) + '<span>' + this.remDays(it ? (it.days || [1, 1, 1, 1, 1, 1, 1]) : []) + (ln ? ' · ' + this.svLenTxt(ln) : '') + '</span>';
+const d0 = s.num.doff ?? 0, dn = !!(d0 === 0 ? s.done[id] : (this.dayLog(d0) || {})[id]), ck = H.querySelector('[data-vsck]');
+ck.style.background = dn ? '#0B0B12' : 'transparent'; ck.style.color = c; ck.innerHTML = dn ? this.svIco('M5 12l5 5l10 -10', 16, 3) : ''; ck.setAttribute('aria-pressed', dn ? 'true' : 'false');
+}
+sec.querySelector('[data-vsb]').scrollTop = 0;
+}
+svPick(o) {
+// Color & Icon, like the planner: preset colours with a full colour picker beside them, suggested icons from the name, recently used, then every group; a tab bar and search float at the bottom
+const root = this._root; if (!root || root.querySelector('[data-pkov]')) return;
+const s = this.store(), H = root.clientHeight || 844, FULL = 54, noIc = o.icons === false, HALF = noIc ? Math.round(H * 0.5) : Math.round(H * 0.42);
+const keys = {}; this.iconList().forEach((i) => { keys[i.k] = 1; });
+const G = noIc ? [] : [['Fitness', 'dumbbell', 'dumbbell barbell run run-fast walk hiking bike swimming yoga meditation karate boxing-glove arm-flex rowing ski skateboard'], ['Sport', 'ball-football', 'ball-football ball-basketball ball-tennis golf volleyball table-tennis football rugby baseball hockey-sticks bowling horse-variant trophy medal'], ['Health', 'heartbeat', 'heartbeat apple carrot salad leaf meat bottle water pill first-aid-kit tooth spa stethoscope hospital-box bed brain emoticon-happy'], ['Learning', 'school', 'book books school certificate bulb language notebook glasses newspaper calculator microscope atom dna test-tube chess puzzle'], ['Work', 'briefcase', 'briefcase device-laptop code robot web cellphone presentation chart-line trending-up email phone handshake account-tie bullhorn domain rocket scale-balance gavel shield-check'], ['Money', 'pig-money', 'pig-money coin finance bank bitcoin building-store cart truck-delivery'], ['Creative', 'palette', 'palette brush pencil fountain-pen-tip draw feather camera video movie-open movie music guitar-acoustic piano microphone headphones podcast drama-masks dance-ballroom device-gamepad-2'], ['Home', 'home', 'home sofa chef-hat silverware-fork-knife pizza coffee glass-cocktail broom washing-machine tools hammer wrench key flower flower-tulip plant cactus tree watering-can shovel scissors lipstick hanger shirt'], ['Pets', 'paw', 'paw dog cat fish baby-carriage'], ['Travel', 'plane', 'plane world map-pin compass passport bag-suitcase tent mountain volcano beach island sailboat anchor train city car motorbike'], ['Time', 'alarm', 'alarm stopwatch calendar-check sun moon snowflake leaf-maple'], ['People', 'users', 'users friends heart heart-handshake account-voice human-handsup message mail gift confetti'], ['Goals', 'star', 'star trophy-award crown flame bolt target flag diamond']].map((g) => [g[0], g[1], g[2].split(' ').filter((k) => keys[k])]);
+const COLS = (o.presets || [this.theme().accent, '#F0D21E', '#19E6A8', '#3B8FF0', '#9B6DFF', '#E87A1E', '#FF6B6B']).filter((c, i, a) => a.findIndex((x) => x.toLowerCase() === c.toLowerCase()) === i).slice(0, 7);
+let ic = o.ic || '', hex = (o.hex || COLS[0]).toUpperCase();
+let hsv = this.toHsv(hex);
+const isPre = () => COLS.some((c) => c.toLowerCase() === hex.toLowerCase());
+const recent = () => (s.ch.recentIc || []).filter((k) => keys[k]).slice(0, 12);
+const sugg = () => { const g = this.svGuess(o.name || ''), out = []; if (g) out.push(g); if (ic && out.indexOf(ic) < 0) out.push(ic); const grp = G.find((x) => x[2].indexOf(g || ic) >= 0); if (grp) grp[2].forEach((k) => { if (out.length < 6 && out.indexOf(k) < 0) out.push(k); }); return out.slice(0, 6); };
+const sv = (k, n) => '<svg width="' + n + '" height="' + n + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + this.iconBody(k) + '</svg>';
+const cell = (k) => { const on = k === ic; return '<button type="button" data-pki="' + k + '" aria-label="' + k.replace(/-/g, ' ') + '" aria-pressed="' + (on ? 'true' : 'false') + '" style="width: 100%; aspect-ratio: 1; border-radius: 50%; border: 0; padding: 0; background: ' + (on ? this.theme().grad : 'rgba(255, 255, 255, 0.05)') + '; color: ' + (on ? '#0B0B12' : 'var(--tx, #F2F2F3)') + '; display: flex; align-items: center; justify-content: center">' + sv(k, 24) + '</button>'; };
+// section names sit on their own, a quiet icon beside them; no boxes
+const head = (k, l, id) => '<div' + (id ? ' data-pksec="' + id + '"' : '') + ' style="display: flex; align-items: center; gap: 8px; margin: 26px 2px 12px; font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--sec, #8E8E93)">' + (k.charAt(0) === '<' ? k : sv(k, 16)) + l + '</div>';
+const grid = (L) => '<div style="display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px">' + L.map(cell).join('') + '</div>';
+const ov = document.createElement('div');
+ov.setAttribute('data-pkov', '1'); ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', noIc ? 'Colour' : 'Colour and icon');
+ov.style.cssText = 'position: absolute; left: 0; top: 0; width: 390px; height: var(--appH, 844px); z-index: 240; overflow: hidden';
+ov._cp = noIc || !isPre();
+ov.innerHTML = '<div data-pkbg="1" style="position: absolute; inset: 0; background: rgba(0, 0, 0, 0.35); opacity: 0; transition: opacity 0.3s ease"></div>'
++ '<div data-pkp="1" class="glass" style="position: absolute; left: 0; right: 0; top: 0; height: ' + (H - FULL) + 'px; display: flex; flex-direction: column; box-sizing: border-box; border-radius: 40px 40px 0 0; border-top: 1px solid var(--line, rgba(255, 255, 255, 0.13)); background: linear-gradient(180deg, var(--sh1, rgba(46, 46, 60, 0.94)) 0%, var(--sh2, rgba(24, 24, 32, 0.98)) 100%); transform: translateY(' + H + 'px); will-change: transform">'
++ '<div data-pkh="1" style="flex: none; display: flex; align-items: center; gap: 12px; padding: 22px 20px 6px 24px; touch-action: none"><span style="flex: 1; font-size: 24px; font-weight: 700; letter-spacing: -0.01em">' + (noIc ? 'Colour' : 'Color &amp; Icon') + '</span>'
++ '<button type="button" data-pkx="1" aria-label="Close" class="glass" style="width: 44px; height: 44px; border-radius: 22px; border: 1px solid var(--line, rgba(255, 255, 255, 0.13)); padding: 0; background: rgba(255, 255, 255, 0.08); color: var(--tx, #F2F2F3); display: flex; align-items: center; justify-content: center">' + this.svIco('M18 6L6 18M6 6l12 12', 20, 2.4) + '</button></div>'
++ '<div data-pks="1" class="noscr" style="flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 22px 190px"></div>'
++ '<div style="position: absolute; left: 18px; right: 18px; bottom: 24px; display: ' + (noIc ? 'none' : 'flex') + '; flex-direction: column; gap: 10px">'
++ '<div data-pktabs="1" class="glass noscr" style="display: flex; gap: 2px; padding: 5px; border-radius: 30px; overflow-x: auto; background: color-mix(in srgb, var(--glass, rgba(40, 40, 52, 0.7)) 80%, transparent); border: 1px solid var(--line, rgba(255, 255, 255, 0.13))">' + G.map((g, i) => '<button type="button" data-pktab="' + i + '" aria-label="' + g[0] + '" style="height: 44px; min-width: 52px; flex: none; border-radius: 22px; border: 0; padding: 0 14px; background: transparent; color: var(--tx, #F2F2F3); display: flex; align-items: center; justify-content: center; transition: background 0.2s ease">' + sv(g[1], 22) + '</button>').join('') + '</div>'
++ '<label class="glass" style="display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 18px; border-radius: 26px; background: color-mix(in srgb, var(--glass, rgba(40, 40, 52, 0.7)) 80%, transparent); border: 1px solid var(--line, rgba(255, 255, 255, 0.13)); color: var(--sec, #8E8E93)">' + this.svIco('M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0M21 21l-6 -6', 20, 2.2) + '<input data-pkq="1" type="search" aria-label="Search icons" autocomplete="off" style="flex: 1; min-width: 0; border: 0; background: transparent; font-family: inherit; font-size: 16px; color: var(--tx, #F2F2F3); outline: none"></label></div></div>';
+root.appendChild(ov);
+const Q = (x) => ov.querySelector(x), P = Q('[data-pkp]'), SC = Q('[data-pks]'), IN = Q('[data-pkq]');
+IN.placeholder = 'Search';
+// presets, then a rainbow dot that opens the full picker: a saturation and brightness field, a hue bar and the hex code
+const colRow = () => o.colours === false ? '' : '<div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 2px">' + COLS.map((c) => { const on = !ov._cp && c.toLowerCase() === hex.toLowerCase(); return '<button type="button" data-pkc="' + c + '" aria-label="Colour ' + c + '" aria-pressed="' + (on ? 'true' : 'false') + '" style="width: 36px; height: 36px; border-radius: 18px; border: 0; padding: 0; background: ' + c + '; box-shadow: ' + (on ? '0 0 0 3px var(--bg, #0A0A10), 0 0 0 5px ' + c : 'none') + '"></button>'; }).join('')
++ '<button type="button" data-pkcus="1" aria-label="Any colour" aria-pressed="' + (ov._cp ? 'true' : 'false') + '" style="width: 36px; height: 36px; border-radius: 18px; border: 0; padding: 0; background: conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); box-shadow: ' + (ov._cp ? '0 0 0 3px var(--bg, #0A0A10), 0 0 0 5px ' + hex : 'none') + '"></button></div>'
++ '<div data-pkcp="1" style="display: ' + (ov._cp ? 'block' : 'none') + '; margin-top: 14px">'
++ '<div data-pksv="1" style="position: relative; height: 168px; border-radius: 18px; touch-action: none; cursor: crosshair"><span data-pksvk="1" style="position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 12px; box-sizing: border-box; border: 3px solid #FFFFFF; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 2px 6px rgba(0, 0, 0, 0.4); pointer-events: none"></span></div>'
++ '<div data-pkhb="1" style="position: relative; height: 24px; margin-top: 16px; border-radius: 12px; background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); touch-action: none"><span data-pkhk="1" style="position: absolute; top: 12px; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 13px; box-sizing: border-box; border: 3px solid #FFFFFF; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); pointer-events: none"></span></div>'
++ '<div style="display: flex; align-items: center; gap: 12px; margin-top: 16px"><span data-pkpv="1" style="width: 30px; height: 30px; flex: none; border-radius: 15px"></span><input data-pkhex="1" type="text" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Hex colour" style="width: 120px; border: 0; border-bottom: 1px solid var(--line, rgba(255, 255, 255, 0.16)); border-radius: 0; padding: 4px 0; background: transparent; font-family: \'Source Code Pro\', ui-monospace, monospace; font-size: 16px; font-weight: 600; color: var(--tx, #F2F2F3); outline: none"></div></div>';
+const cpSync = () => {
+const f = Q('[data-pksv]'); if (!f) return;
+const hue = this.hsv(hsv[0], 1, 1);
+f.style.background = 'linear-gradient(to top, #000, rgba(0, 0, 0, 0)), linear-gradient(to right, #FFF, ' + hue + ')';
+const k = Q('[data-pksvk]'); k.style.left = (hsv[1] * 100).toFixed(1) + '%'; k.style.top = ((1 - hsv[2]) * 100).toFixed(1) + '%'; k.style.background = hex;
+const hk = Q('[data-pkhk]'); hk.style.left = (hsv[0] / 360 * 100).toFixed(1) + '%'; hk.style.background = hue;
+Q('[data-pkpv]').style.background = hex;
+const hi = Q('[data-pkhex]'); if (document.activeElement !== hi) hi.value = hex;
+const cu = Q('[data-pkcus]'); if (cu) cu.style.boxShadow = ov._cp ? '0 0 0 3px var(--bg, #0A0A10), 0 0 0 5px ' + hex : 'none';
+};
+const paint = () => {
+const q = (IN.value || '').trim().toLowerCase();
+let h = colRow();
+if (!noIc) {
+if (q) {
+const g = this.svGuess(q), L = Object.keys(keys).filter((k) => k.replace(/-/g, ' ').indexOf(q) >= 0 || k === g);
+h += head(this.svIco('M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0M21 21l-6 -6', 16, 2.2), 'Results', '') + (L.length ? grid(L) : '<div style="font-size: 14px; color: var(--sec, #8E8E93); padding: 6px 4px">Nothing matches.</div>');
+} else {
+const sg = sugg(), rc = recent();
+if (sg.length) h += head('star', 'Suggestions', '') + grid(sg);
+if (rc.length) h += head('stopwatch', 'Recently used', '') + grid(rc);
+G.forEach((g, i) => { h += head(g[1], g[0], String(i)) + grid(g[2]); });
+}
+}
+const top = SC.scrollTop; SC.innerHTML = h; SC.scrollTop = top; cpSync();
+};
+paint();
+let cur = HALF;
+const BAR = IN.closest('label').parentElement;
+const setY = (y, an) => { cur = y; const tr = an ? '0.46s cubic-bezier(0.3, 1.1, 0.45, 1)' : '0s'; P.style.transition = 'transform ' + tr; BAR.style.transition = 'bottom ' + tr; P.style.transform = 'translateY(' + y + 'px)'; BAR.style.bottom = (y - FULL + 24 + (ov._kb || 0)).toFixed(0) + 'px'; SC.style.paddingBottom = ((noIc ? 60 : 190) + y - FULL) + 'px'; };
+P.style.transform = 'translateY(' + H + 'px)'; BAR.style.bottom = (H + 24) + 'px';
+requestAnimationFrame(() => requestAnimationFrame(() => { Q('[data-pkbg]').style.opacity = '1'; setY(HALF, true); }));
+const close = () => { if (ov._c) return; ov._c = 1; try { IN.blur(); } catch (e) {} Q('[data-pkbg]').style.opacity = '0'; P.style.transition = 'transform 0.3s cubic-bezier(0.5, 0, 0.75, 0.4)'; P.style.transform = 'translateY(' + H + 'px)'; setTimeout(() => ov.remove(), 320); };
+let d0 = null;
+const hd = Q('[data-pkh]');
+hd.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) return; d0 = { y: e.clientY, c: cur, t: Date.now() }; try { hd.setPointerCapture(e.pointerId); } catch (err) {} });
+hd.addEventListener('pointermove', (e) => { if (!d0) return; const k = this.svK(); setY(Math.max(FULL, d0.c + (e.clientY - d0.y) / k), false); });
+const end = (e) => { if (!d0) return; const k = this.svK(), dy = (e.clientY - d0.y) / k, v = dy / Math.max(1, Date.now() - d0.t); d0 = null; if (cur > HALF + 90 || v > 0.9) close(); else if (cur < HALF - 60 || v < -0.6) setY(FULL, true); else setY(HALF, true); };
+hd.addEventListener('pointerup', end); hd.addEventListener('pointercancel', end);
+SC.addEventListener('scroll', () => { if (ov._drag) return; if (cur > FULL + 1 && SC.scrollTop > 6) setY(FULL, true); const secs = SC.querySelectorAll('[data-pksec]'); let a = -1; secs.forEach((e) => { if (e.offsetTop - SC.scrollTop < 140) a = +e.getAttribute('data-pksec'); }); ov.querySelectorAll('[data-pktab]').forEach((b) => { b.style.background = +b.getAttribute('data-pktab') === a ? this.theme().grad : 'transparent'; b.style.color = +b.getAttribute('data-pktab') === a ? '#0B0B12' : 'var(--tx, #F2F2F3)'; }); }, { passive: true });
+IN.addEventListener('focus', () => setY(FULL, true));
+IN.addEventListener('input', () => { SC.scrollTop = 0; paint(); });
+const vv = window.visualViewport, lift = () => { if (!vv || !ov.isConnected) return; ov._kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop) / this.svK(); ov._kb = ov._kb > 40 ? ov._kb - 12 : 0; setY(cur, false); };
+if (vv) { vv.addEventListener('resize', lift); vv.addEventListener('scroll', lift); }
+const pickRecent = (k) => { const r = (s.ch.recentIc || []).filter((x) => x !== k); r.unshift(k); s.ch.recentIc = r.slice(0, 12); };
+// dragging in the colour field and along the hue bar
+let raf = 0;
+const emit = () => { hex = this.hsv(hsv[0], hsv[1], hsv[2]); cpSync(); if (raf) return; raf = requestAnimationFrame(() => { raf = 0; o.onPick(null, hex); }); };
+const drag = (el, fn) => (e) => { e.preventDefault(); ov._drag = 1; const r = el.getBoundingClientRect(); const mv = (ev) => { fn(Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height))); emit(); }; mv(e); const up = () => { ov._drag = 0; window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); }; window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up); };
+SC.addEventListener('pointerdown', (e) => {
+const f = e.target.closest && e.target.closest('[data-pksv]'); if (f) { drag(f, (x, y) => { hsv = [hsv[0], x, 1 - y]; })(e); return; }
+const b = e.target.closest && e.target.closest('[data-pkhb]'); if (b) { drag(b, (x) => { hsv = [x * 360, Math.max(hsv[1], 0.05), Math.max(hsv[2], 0.2)]; })(e); }
+});
+SC.addEventListener('input', (e) => { const hi = e.target.closest && e.target.closest('[data-pkhex]'); if (!hi) return; let v = hi.value.trim(); if (v[0] !== '#') v = '#' + v; if (/^#[0-9a-f]{6}$/i.test(v)) { hex = v.toUpperCase(); hsv = this.toHsv(hex); cpSync(); o.onPick(null, hex); } });
+ov.addEventListener('click', (e) => {
+const t = e.target.closest ? e.target : null; if (!t) return;
+if (t.closest('[data-pkq]') || t.closest('[data-pkhex]') || t.closest('[data-pksv]') || t.closest('[data-pkhb]')) return;
+e.preventDefault(); e.stopPropagation();
+if (t === Q('[data-pkbg]') || t.closest('[data-pkx]')) { close(); return; }
+if (t.closest('[data-pkcus]')) { ov._cp = !ov._cp || !isPre() ? true : false; if (!ov._cp) { /* keep */ } const cp = Q('[data-pkcp]'); cp.style.display = ov._cp ? 'block' : 'none'; ov.querySelectorAll('[data-pkc]').forEach((b) => { b.style.boxShadow = 'none'; b.setAttribute('aria-pressed', 'false'); }); cpSync(); if (ov._cp) setY(FULL, true); return; }
+const c = t.closest('[data-pkc]');
+if (c) { ov._cp = false; Q('[data-pkcp]').style.display = 'none'; hex = c.getAttribute('data-pkc').toUpperCase(); hsv = this.toHsv(hex); ov.querySelectorAll('[data-pkc]').forEach((b) => { const on = b === c; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.style.boxShadow = on ? '0 0 0 3px var(--bg, #0A0A10), 0 0 0 5px ' + b.getAttribute('data-pkc') : 'none'; }); cpSync(); if (c.animate) c.animate([{ transform: 'scale(0.8)' }, { transform: 'scale(1)' }], { duration: 300, easing: 'cubic-bezier(0.3, 1.4, 0.5, 1)' }); o.onPick(null, hex); return; }
+const b = t.closest('[data-pki]');
+if (b) { ic = b.getAttribute('data-pki'); pickRecent(ic); this.save(); ov.querySelectorAll('[data-pki]').forEach((x) => { const on = x.getAttribute('data-pki') === ic; x.setAttribute('aria-pressed', on ? 'true' : 'false'); x.style.background = on ? this.theme().grad : 'rgba(255, 255, 255, 0.05)'; x.style.color = on ? '#0B0B12' : 'var(--tx, #F2F2F3)'; }); if (b.animate) b.animate([{ transform: 'scale(0.82)' }, { transform: 'scale(1.08)', offset: 0.6 }, { transform: 'scale(1)' }], { duration: 340, easing: 'cubic-bezier(0.3, 1.2, 0.5, 1)' }); o.onPick(ic, null); return; }
+const tb = t.closest('[data-pktab]');
+if (tb) { if (IN.value) { IN.value = ''; paint(); } setY(FULL, true); const sec = SC.querySelector('[data-pksec="' + tb.getAttribute('data-pktab') + '"]'); if (sec) SC.scrollTo({ top: sec.offsetTop - 8, behavior: 'smooth' }); return; }
+});
+}
+svBadge(host, top) {
+// the little palette on the icon says it opens Color & Icon
+let b = host.querySelector(':scope > [data-palb]');
+if (!b) { b = document.createElement('span'); b.setAttribute('data-palb', '1'); b.setAttribute('aria-hidden', 'true'); b.style.cssText = 'position: absolute; left: -4px; width: 26px; height: 26px; border-radius: 13px; background: rgba(11, 11, 18, 0.55); color: #FFFFFF; display: flex; align-items: center; justify-content: center; pointer-events: none; transition: top 0.5s cubic-bezier(0.3, 1.3, 0.5, 1)'; b.innerHTML = this.svIco('M12 21a9 9 0 0 1 0 -18c4.97 0 9 3.58 9 8c0 1.06 -.474 2.078 -1.318 2.828c-.844 .75 -1.989 1.172 -3.182 1.172h-2.5a2 2 0 0 0 -1 3.75a1.3 1.3 0 0 1 -1 2.25M7.5 10.5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0M11.5 7.5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0M15.5 10.5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0', 15, 2); host.appendChild(b); }
+b.style.top = top + 'px';
+return b;
+}
+svConfirm(title, msg, yes, onYes, onNo) {
+// a small alert in the app's own style: Cancel or the red action
+const root = this._root; if (!root || root.querySelector('[data-cfov]')) return;
+const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const ov = document.createElement('div');
+ov.setAttribute('data-cfov', '1'); ov.setAttribute('role', 'alertdialog'); ov.setAttribute('aria-label', title);
+ov.style.cssText = 'position: absolute; left: 0; top: 0; width: 390px; height: var(--appH, 844px); z-index: 300; display: flex; align-items: center; justify-content: center';
+ov.innerHTML = '<div data-cfbg="1" style="position: absolute; inset: 0; background: rgba(0, 0, 0, 0.5); opacity: 0; transition: opacity 0.2s ease"></div>'
++ '<div data-cfc="1" class="glass" style="position: relative; width: 290px; box-sizing: border-box; border-radius: 28px; overflow: hidden; background: color-mix(in srgb, var(--glass, rgba(40, 40, 52, 0.7)) 94%, transparent); border: 1px solid var(--line, rgba(255, 255, 255, 0.13)); text-align: center; opacity: 0; transform: scale(1.1); transition: opacity 0.2s ease, transform 0.3s cubic-bezier(0.3, 1.2, 0.5, 1)">'
++ '<div style="padding: 22px 22px 18px"><div style="font-size: 16px; font-weight: 700; line-height: 1.3; color: var(--tx, #F2F2F3)">' + esc(title) + '</div><div style="margin-top: 6px; font-size: 13px; line-height: 1.4; color: var(--sec, #8E8E93)">' + esc(msg) + '</div></div>'
++ '<div style="display: flex; border-top: 1px solid var(--line, rgba(255, 255, 255, 0.13))"><button type="button" data-cfno="1" style="flex: 1; height: 52px; border: 0; background: transparent; font-family: inherit; font-size: 15px; font-weight: 500; color: var(--tx, #F2F2F3)">Cancel</button><span style="width: 1px; background: var(--line, rgba(255, 255, 255, 0.13))"></span><button type="button" data-cfyes="1" style="flex: 1; height: 52px; border: 0; background: transparent; font-family: inherit; font-size: 15px; font-weight: 700; color: #FF453A">' + esc(yes) + '</button></div></div>';
+root.appendChild(ov);
+const bg = ov.querySelector('[data-cfbg]'), c = ov.querySelector('[data-cfc]');
+requestAnimationFrame(() => requestAnimationFrame(() => { bg.style.opacity = '1'; c.style.opacity = '1'; c.style.transform = 'none'; }));
+const close = (ok) => { if (ov._c) return; ov._c = 1; bg.style.opacity = '0'; c.style.opacity = '0'; c.style.transform = 'scale(0.96)'; setTimeout(() => ov.remove(), 200); if (ok) setTimeout(onYes, 60); else if (onNo) onNo(); };
+ov.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); const t = e.target; if (t.closest('[data-cfyes]')) close(true); else if (t.closest('[data-cfno]') || t === bg) close(false); });
+}
+svDelName(a) {
+// what a delete button is about to remove, by name where there is one
+const s = this.store(), k = a.split(':')[0];
+try {
+if (k === 'adel') { const x = this.actCur(); return x && x.t ? '“' + x.t + '”' : 'this action'; }
+if (k === 'tdel') { const x = (s.tasks || []).filter((t) => t.id === s.txt.tCur)[0]; return x && x.t ? '“' + x.t + '”' : 'this stat task'; }
+if (k === 'sdel') { const x = this.stratCur(); return x && x.t ? '“' + x.t + '”' : 'this strategy'; }
+if (k === 'ddel') { const n = this.dreamName(this.curId()); return n ? '“' + n + '”' : 'this dream'; }
+if (k === 'gdelq') { const x = this.goalRec(); return x && x.t ? '“' + x.t + '”' : 'this tangible goal'; }
+if (k === 'lbdel') { const L = this.lbOf(this.ddOf(this.lbDream()), a.split(':')[1]); return L && L.t ? 'the label “' + L.t + '”' : 'this label'; }
+} catch (e) {}
+return ({ mldel: 'this milestone', ckdel: 'this check-in', remdel: 'this reminder' })[k] || 'this';
+}
 // time and date are picked in the app's own sheet, never the phone's pop-up
 pkInit(root) {
-if (!document.getElementById('hxpk')) { const st = document.createElement('style'); st.id = 'hxpk'; st.textContent = '[data-pkw]::-webkit-scrollbar{display:none}[data-root]:has([data-pkov]) [data-homeguard]{display:none}[data-pk]{cursor:pointer;caret-color:transparent;-webkit-user-select:none;user-select:none}[data-pk]::selection{background:transparent}'; (document.head || document.documentElement).appendChild(st); }
+if (!document.getElementById('hxpk')) { const st = document.createElement('style'); st.id = 'hxpk'; st.textContent = '[data-pkw]::-webkit-scrollbar{display:none}[data-root]:has([data-pkov]) [data-homeguard]{display:none}[data-root]:has([data-infov]) [data-homeguard]{display:none}[data-root]:has([data-fmov]) [data-homeguard]{display:none}[data-root]:has([data-sfov]) [data-homeguard]{display:none}[data-root]:has([data-calov]) [data-homeguard]{display:none}[data-vsh] input::placeholder{color:rgba(11,11,18,.4)}[data-vsh] [data-vedit]{display:none!important}[data-sheet][data-view] [data-vsh] [data-vedit]{display:flex!important}[data-sheet] [data-vsh] [data-vedit][data-vshide]{display:none!important}[data-pull] a[href="Goal.html"][style*="var(--card,"],[data-pull] button[data-act="gedit"][style*="var(--card,"],[data-pull] div[style*="background: var(--card,"],[data-pull] [id^="faq-"]{background:transparent!important;border-radius:0!important;box-shadow:none!important;border:0!important;border-bottom:1px solid var(--line, rgba(255,255,255,.1))!important;padding-left:0!important;padding-right:0!important}[data-pull] div[style*="background: var(--card2"][style*="border-radius: 12px"],[data-pull] div[style*="background: var(--card2"][style*="border-radius: 14px"]{background:transparent!important;border-radius:0!important}[data-pull] button[style*="dotted"]{border:0!important;border-radius:0!important;padding-left:0!important;min-height:44px!important;color:var(--tx, #F2F2F3)!important;background:transparent!important}[data-pull] button[data-act^="gstep"]{background:transparent!important;box-shadow:inset 0 0 0 1.5px var(--line, rgba(255,255,255,.2))!important}[data-vsb] div[style*="background: var(--card,"]{background:transparent!important;border-radius:0!important;box-shadow:none!important;border:0!important;border-top:1px solid var(--line, rgba(255,255,255,.1))!important;border-bottom:1px solid var(--line, rgba(255,255,255,.1))!important}[data-vsb] input[style*="background: var(--card"],[data-vsb] textarea[style*="background: var(--card"]{background:transparent!important;border-radius:0!important;border:0!important;border-bottom:1px solid var(--line, rgba(255,255,255,.16))!important;box-shadow:none!important}[data-vsb] button[style*="background: var(--card,"],[data-vsb] button[style*="background: var(--card2"]{background:transparent!important;box-shadow:none!important}[data-striplab]{cursor:pointer;-webkit-tap-highlight-color:transparent}[data-striplab]::after{content:"\\203A";margin-left:6px;font-size:1.25em;line-height:0;opacity:.75}[data-pk]{cursor:pointer;caret-color:transparent;-webkit-user-select:none;user-select:none}[data-pk]::selection{background:transparent}[data-tcode]{opacity:0;transition:opacity .2s ease}[data-codes] [data-tcode]{opacity:1;transition:opacity .4s ease}'; (document.head || document.documentElement).appendChild(st); }
 const find = (t) => { if (!t || !t.closest || t.closest('[data-pkov]')) return null; const d = t.closest('[data-pk]'); if (d) return d; if (t.closest('button, select, a, textarea, [data-act]')) return null; const lb = t.closest('label'); return lb ? lb.querySelector('[data-pk]') : null; };
 root.addEventListener('mousedown', (e) => { if (e.target && e.target.closest && e.target.closest('[data-pk]')) e.preventDefault(); }, true);
 root.addEventListener('focusin', (e) => { const t = e.target; if (t && t.hasAttribute && t.hasAttribute('data-pk')) { try { t.blur(); } catch (err) {} } }, true);
@@ -1646,6 +2678,7 @@ const b = root.querySelector('[data-add]');
 if (b) { b.setAttribute('aria-expanded', open ? 'true' : 'false'); if (b.firstElementChild) b.firstElementChild.style.transform = open ? 'rotate(45deg)' : 'none'; }
 }
 if (open) {
+try { this.vsSkin(el, name); } catch (e) {}
 if (this._sv === name) el.setAttribute('data-view', '1'); else el.removeAttribute('data-view');
 this._sv = '';
 if (!el.hasAttribute('data-over')) this.closeSheets(name);
@@ -1673,6 +2706,7 @@ const i = el && (el.querySelector('[data-in="' + ({ act: 'an', task: 'tn', dream
 if (i) { try { i.focus({ preventScroll: true }); } catch (e) {} }
 }
 openAdd(type) {
+if (type === 'act' || type === 'task' || type === 'dream' || type === 'goal') { this.sfOpen(type); return; }
 if (type) { this.store().ch.addType = type; this.save(); }
 this.hydrate();
 this.sheet('add', true);
@@ -1748,15 +2782,20 @@ if (a[0] === 'sheet') { e.preventDefault(); if (a[1] === 'close') this.closeTop(
 if (a[0] === 'addtype') { s.ch.addType = a[1]; this.save(); this.hydrate(); this.focusAdd(); return; }
 if (a[0] === 'addsave') { this.commitAdd(); return; }
 if (a[0] === 'tm') { if (a[1] === 'open' && (s.num.doff ?? 0) !== 0) return; this.timer(a[1], a[2], t); return; }
-if (a[0] === 'tick') { const dv = s.num.doff ?? 0, isT = s.tasks.some((x) => x.id === a[1]), pv = () => (isT ? (this.history().fillOf(a[1], this.dayIso(dv)) >= 1 ? 'full' : 's') : '1'); if (dv !== 0) { const k2 = this.dayIso(dv); s.log[k2] = Object.assign({}, s.log[k2] || {}); s.log[k2][a[1]] = s.log[k2][a[1]] ? 0 : 1; if (s.log[k2][a[1]]) this.pop('[data-row="' + a[1] + '"]', pv()); } else { s.done[a[1]] = s.done[a[1]] ? 0 : 1; if (s.done[a[1]]) this.pop('[data-row="' + a[1] + '"]', pv()); } }
+// an any-time action: a double tap ticks or unticks it; a single tap opens it to look at
+if (a[0] === 'atap') { e.preventDefault(); const now = Date.now(), L = this._atap; clearTimeout(this._atapT);
+if (L && L.id === a[1] && now - L.t < 380) { this._atap = null; a[0] = 'tick'; }
+else { this._atap = { id: a[1], t: now }; this._atapT = setTimeout(() => { this._atap = null; if (!this._root) return; const b = document.createElement('button'); b.setAttribute('data-act', 'aedit:' + a[1]); b.style.display = 'none'; this._root.appendChild(b); b.click(); b.remove(); }, 380); return; } }
+if (a[0] === 'tick') { const dv = s.num.doff ?? 0, isT = s.tasks.some((x) => x.id === a[1]), pv = () => (isT ? (this.history().fillOf(a[1], this.dayIso(dv)) >= 1 ? 'full' : 's') : '1'); if (dv !== 0) { const k2 = this.dayIso(dv); s.log[k2] = Object.assign({}, s.log[k2] || {}); s.log[k2][a[1]] = s.log[k2][a[1]] ? 0 : 1; if (s.log[k2][a[1]]) this.pop('[data-row="' + a[1] + '"]', pv()); setTimeout(() => this.svBurst(a[1]), 30); } else { s.done[a[1]] = s.done[a[1]] ? 0 : 1; if (s.done[a[1]]) this.pop('[data-row="' + a[1] + '"]', pv()); setTimeout(() => this.svBurst(a[1]), 30); } }
 if (a[0] === 'sw') { const k = this.swKey(t); s[k[0]][k[1]] = s[k[0]][k[1]] ? 0 : 1; }
 if (a[0] === 'open') s.txt.cur = a[1];
-const RG = this.dayRange(), cl = (d) => Math.max(RG[0], Math.min(RG[1], d));
+const RG = this.dayRange(), cl = (d) => Math.max(RG[0], Math.min(RG[1], d)), pv0 = s.num.doff ?? 0;
 if (a[0] === 'day') s.num.doff = cl(this.monOff(s.num.doff ?? 0) + (+a[1]));
 if (a[0] === 'dayo') s.num.doff = cl(+a[1]);
 if (a[0] === 'day' || a[0] === 'wk' || a[0] === 'today') this._sAnchor = undefined;
 if (a[0] === 'wk') s.num.doff = cl((s.num.doff ?? 0) + 7 * (+a[1]));
 if (a[0] === 'today') s.num.doff = 0;
+if ((a[0] === 'day' || a[0] === 'dayo' || a[0] === 'wk' || a[0] === 'today') && this.dayAnim(pv0, s.num.doff ?? 0)) return;
 if (a[0] === 'rem') { s.num.remCur = +a[2]; this.save(); this.hydrate(); this.sheet('rem', true); return; }
 if (a[0] === 'remnew') {
 s.rem.push({ t: '', time: '09:00', days: [1, 1, 1, 1, 1, 0, 0], about: 'act', nudge: 0, on: 1 });
@@ -1840,12 +2879,30 @@ el.style.overflowY = open ? 'auto' : 'hidden';
 if (!open && was >= 0.999 && el.scrollTop) el.scrollTop = 0;
 const hd = this._root.querySelectorAll('[data-pullhead]');
 for (let i = 0; i < hd.length; i++) { hd[i].style.transition = anim ? 'opacity 0.46s ease, transform ' + CV : 'none'; hd[i].style.opacity = String(1 - 0.6 * Math.max(0, Math.min(1, p))); }
-// pulled down: the chart slides to the middle of the space the panel leaves
-const mv = this._root.querySelectorAll('[data-pullmove]');
-for (let i = 0; i < mv.length; i++) { const e = mv[i], f = lo < 0 ? Math.max(0, Math.min(1, p / lo)) : 0, top = +e.getAttribute('data-pullmove') || 0, H = this._root.clientHeight || 844, want = (110 + (H - 166)) / 2 - top, z = 1 + 1.2 * f * Math.min(1, (H - 276) / 568); e.style.transform = 'translateY(' + (want * f).toFixed(1) + 'px) scale(' + z.toFixed(3) + ')';
-// pulled down: only the chart itself, so the ring and its labels fade away as it zooms in
-e.querySelectorAll('[data-ring]').forEach((g) => { g.style.transition = anim ? 'opacity 0.4s ease' : 'none'; g.style.opacity = String(Math.max(0, 1 - f * 1.6)); });
-e.querySelectorAll('[data-spin]').forEach((g) => { g.style.transition = anim ? 'transform ' + CV : 'none'; g.style.transform = 'rotate(' + (f * 150).toFixed(1) + 'deg)'; }); }
+// pulled down: the chart slides to the middle of the space the panel leaves and grows. It's never stretched as a picture:
+// the one chart is redrawn at each size (its SVG is simply made bigger), so it stays sharp the whole way and nothing swaps in
+const mv = this._root.querySelectorAll('[data-pullmove]'), dur = el.hasAttribute('data-pulldown') ? 550 : 460, bz = el.hasAttribute('data-pulldown') ? [0.32, 0.72, 0, 1] : [0.2, 0.9, 0.25, 1];
+const ease = (t) => { const [x1, y1, x2, y2] = bz, X = (s) => 3 * x1 * s * (1 - s) * (1 - s) + 3 * x2 * s * s * (1 - s) + s * s * s, Y = (s) => 3 * y1 * s * (1 - s) * (1 - s) + 3 * y2 * s * s * (1 - s) + s * s * s; let a0 = 0, a1 = 1, m = t; for (let k = 0; k < 24; k++) { m = (a0 + a1) / 2; if (X(m) < t) a0 = m; else a1 = m; } return Y(m); };
+for (let i = 0; i < mv.length; i++) { const e = mv[i], f = lo < 0 ? Math.max(0, Math.min(1, p / lo)) : 0, top = +e.getAttribute('data-pullmove') || 0, H = this._root.clientHeight || 844, want = (110 + (H - 166)) / 2 - top, K = Math.min(1, (H - 276) / 568);
+const apply = (ff) => {
+e.style.transform = 'translateY(' + (want * ff).toFixed(1) + 'px)';
+const box = e.querySelector('[data-radar2="full"] > div');
+if (box) { const z = 1 + 1.2 * ff * K, W = box.offsetWidth, Hb = box.offsetHeight, er = e.getBoundingClientRect(), br = box.getBoundingClientRect(), dx = br.left + br.width / 2 - (er.left + er.width / 2), dy = br.top + br.height / 2 - (er.top + er.height / 2);
+box.querySelectorAll(':scope > svg').forEach((g) => { g.style.width = (W * z).toFixed(1) + 'px'; g.style.height = (Hb * z).toFixed(1) + 'px'; g.style.left = ((W - W * z) / 2 + dx * (z - 1)).toFixed(1) + 'px'; g.style.top = ((Hb - Hb * z) / 2 + dy * (z - 1)).toFixed(1) + 'px'; }); }
+// only the chart itself once pulled down: the ring and its labels fade as it grows, and the ticked band turns
+e.querySelectorAll('[data-ring]').forEach((g) => { g.style.transition = 'none'; g.style.opacity = String(Math.max(0, 1 - ff * 1.6)); });
+e.querySelectorAll('[data-spin]').forEach((g) => { g.style.transition = 'none'; g.style.transform = 'rotate(' + (ff * 150).toFixed(1) + 'deg)'; });
+// the corner tags' 110 starts fading once the ring has gone and is gone when the panel reaches the bottom
+e.querySelectorAll('[data-t110]').forEach((t) => { t.style.transition = 'none'; t.style.opacity = String(Math.max(0, Math.min(1, 1 - (ff - 0.625) / 0.375))); });
+e._f = ff;
+};
+e.style.transition = anim ? 'opacity 0.46s ease' : 'none';
+cancelAnimationFrame(e._tw);
+const f0 = e._f ?? 0;
+if (anim && Math.abs(f - f0) > 0.001) { const t0 = performance.now(), step = (now) => { const k = Math.min(1, (now - t0) / dur); apply(f0 + (f - f0) * ease(k)); if (k < 1) e._tw = requestAnimationFrame(step); }; e._tw = requestAnimationFrame(step); } else apply(f);
+// then each stat's short name fades in, once the chart has finished growing
+clearTimeout(this._codesT);
+if (f >= 0.97) { if (anim) this._codesT = setTimeout(() => { if (e.isConnected && (this._pullP ?? 0) <= lo * 0.97) e.setAttribute('data-codes', '1'); }, dur + 10); else e.setAttribute('data-codes', '1'); } else e.removeAttribute('data-codes'); }
 }
 pullDrag(p) {
 // while a finger moves: remember where the panel should be now, and paint it once per frame
@@ -2002,8 +3059,8 @@ d.setAttribute('data-swdel', '1');
 d.setAttribute('aria-label', 'Delete');
 d.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>';
 d.style.cssText = tl
-? 'position: absolute; top: 50%; right: 44px; margin-top: -22px; width: 44px; height: 44px; box-sizing: border-box; border: 0; border-radius: 50%; background: #FF453A; color: #FFFFFF; display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; z-index: 1; opacity: 0; transform: scale(0.5); pointer-events: none'
-: 'position: absolute; top: 50%; left: 100%; margin: -24px 0 0 14px; width: 48px; height: 48px; box-sizing: border-box; border: 0; border-radius: 50%; background: #FF453A; color: #FFFFFF; display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; z-index: 1';
+? 'position: absolute; top: 50%; right: 44px; margin-top: -22px; width: 44px; height: 44px; box-sizing: border-box; border: 0; border-radius: 50%; background: transparent; color: #FF453A; display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; z-index: 1; opacity: 0; transform: scale(0.5); pointer-events: none'
+: 'position: absolute; top: 50%; left: 100%; margin: -24px 0 0 14px; width: 48px; height: 48px; box-sizing: border-box; border: 0; border-radius: 50%; background: transparent; color: #FF453A; transition: transform 0.22s cubic-bezier(0.3, 1.4, 0.5, 1); display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; z-index: 1';
 el.appendChild(d);
 }
 const p = el.parentElement;
@@ -2018,11 +3075,12 @@ if (el._tl) {
 const cap = el.querySelector('[data-cap]'), txt = el.querySelector('[data-swm]'), d = el.querySelector(':scope > [data-swdel]'), k = Math.max(0, Math.min(1, -x / 70));
 [cap, txt].forEach((e) => { if (e) { e.style.transition = tr; e.style.transform = x ? 'translateX(' + x.toFixed(1) + 'px)' : ''; } });
 if (cap) cap.style.opacity = String(1 - k);
-if (d) { d.style.transition = anim ? 'opacity 0.32s ease, transform 0.32s cubic-bezier(0.2, 0.9, 0.25, 1)' : 'none'; d.style.opacity = String(k); d.style.transform = 'scale(' + (0.5 + 0.5 * k).toFixed(3) + ')'; d.style.pointerEvents = k > 0.9 ? 'auto' : 'none'; }
+if (d) { d.style.transition = anim ? 'opacity 0.32s ease, transform 0.32s cubic-bezier(0.2, 0.9, 0.25, 1)' : 'transform 0.2s cubic-bezier(0.3, 1.4, 0.5, 1)'; d.style.opacity = String(k); d.style.transform = 'scale(' + (el._armed ? 1.45 : (0.5 + 0.5 * k)).toFixed(3) + ')'; d.style.pointerEvents = k > 0.9 ? 'auto' : 'none'; }
 return;
 }
 el.style.transition = tr;
 el.style.transform = x ? 'translateX(' + x.toFixed(1) + 'px)' : '';
+const d2 = el.querySelector(':scope > [data-swdel]'); if (d2) d2.style.transform = el._armed ? 'scale(1.45)' : '';
 
 }
 swipeDelete(row) {
@@ -2089,7 +3147,12 @@ g.mode = 'x'; this._swiping = true; g.x = x;
 }
 let nx = g.x0 + (x - g.x) / k();
 if (nx > 0) nx *= 0.25;
-if (nx < -OPEN) nx = -OPEN;
+// past the open point the row keeps coming with a little weight; far enough and letting go deletes it
+const TH = OPEN + 14;
+// past the bin the row pulls against a rubber band: it keeps coming, but less and less, so a short pull is all it takes and it never runs away
+if (nx < -OPEN) { const over = -OPEN - nx; nx = -OPEN - 60 * (1 - Math.exp(-over / 90)); }
+const arm = nx <= -TH;
+if (arm !== !!g.row._armed) { g.row._armed = arm; if (arm) { try { if (navigator.vibrate) navigator.vibrate(12); } catch (err) {} } }
 this.swipeSet(g.row, nx, false);
 g.pts.push([e.timeStamp, nx]); if (g.pts.length > 5) g.pts.shift();
 return true;
@@ -2101,6 +3164,15 @@ if (G.mode !== 'x') return;
 this._swiping = false;
 eat(80);
 const a = G.pts[0], b = G.pts[G.pts.length - 1], v = b[0] - a[0] > 10 && e.timeStamp - b[0] < 90 ? (b[1] - a[1]) / (b[0] - a[0]) : 0, x = G.row._sx || 0, w = G.row.offsetWidth;
+const TH = OPEN + 14;
+if (x <= -TH || v < -0.8) {
+// pulled past the bin (or flicked): hold it there and ask before deleting
+G.row._armed = false; this.swipeSet(G.row, -OPEN, true); this._swOpen = G.row;
+const nm = ((G.row.querySelector('[data-t], [data-f="t"]') || G.row).textContent || '').trim().split('\n')[0].slice(0, 40);
+this.svConfirm(nm ? 'Delete \u201c' + nm + '\u201d?' : 'Delete this?', 'This can\u2019t be undone.', 'Delete', () => this.swipeDelete(G.row), () => closeOpen());
+return;
+}
+G.row._armed = false;
 if ((x < -OPEN / 2 && v < 0.4) || v < -0.35) { this.swipeSet(G.row, -OPEN, true); this._swOpen = G.row; }
 else { this.swipeSet(G.row, 0, true); if (this._swOpen === G.row) this._swOpen = null; }
 };
@@ -2113,7 +3185,8 @@ root.addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse' || !
 root.addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse') end(e); });
 root.addEventListener('click', (e) => {
 const t = e.target, del = t && t.closest ? t.closest('[data-swdel]') : null;
-if (del) { e.preventDefault(); e.stopPropagation(); const row = del.closest('[data-swipe]'); if (row) this.swipeDelete(row); return; }
+if (t && t.closest && t.closest('[data-cfov], [data-sfov], [data-pkov]')) return;
+if (del) { e.preventDefault(); e.stopPropagation(); const row = del.closest('[data-swipe]'); if (row) { const nm = ((row.querySelector('[data-t], [data-f="t"]') || row).textContent || '').trim().split('\n')[0].slice(0, 40); this.svConfirm(nm ? 'Delete \u201c' + nm + '\u201d?' : 'Delete this?', 'This can\u2019t be undone.', 'Delete', () => this.swipeDelete(row), () => closeOpen()); } return; }
 if (this._swEat) { e.preventDefault(); e.stopPropagation(); return; }
 if (this._swOpen) { closeOpen(); e.preventDefault(); e.stopPropagation(); }
 }, true);
@@ -2146,7 +3219,7 @@ if (!root.animate) return;
 const ease = 'cubic-bezier(0.2, 0.85, 0.25, 1)';
 const K = { fwd: [{ opacity: 0, transform: 'translateX(36px)' }, { opacity: 1, transform: 'none' }], back: [{ opacity: 0, transform: 'translateX(-36px)' }, { opacity: 1, transform: 'none' }],
 zoom: [{ opacity: 0, transform: 'scale(0.9)' }, { opacity: 1, transform: 'none' }], tab: [{ opacity: 0, transform: 'scale(0.985)' }, { opacity: 1, transform: 'none' }] }[kind] || null;
-const kids = Array.prototype.slice.call(root.children).filter((c) => !c.hasAttribute('data-sheet') && c.tagName !== 'NAV' && c.tagName !== 'STYLE');
+const kids = Array.prototype.slice.call(root.children).filter((c) => !c.hasAttribute('data-sheet') && !c.hasAttribute('data-ginfo') && c.tagName !== 'NAV' && c.tagName !== 'STYLE');
 kids.forEach((c, i) => {
 if (c.hasAttribute('data-pull')) {
 const T = +c.getAttribute('data-pull') || 0;
@@ -2219,7 +3292,8 @@ this.pullInit(root);
 this.navInit(root);
 this.faqInit(root);
 this.viewCSS();
-this.pkInit(root);
+this.pkInit(root); this.fmInit(root); this.svInit(root);
+this.infoInit(root);
 // the strip behind the tab bar, where the iPhone's home swipe starts, takes no touches on any screen (the tabs themselves still work)
 this.homeGuard(root);
 root.addEventListener('click', (e) => { const t0 = e.target && e.target.closest ? e.target.closest('[data-trackpill]') : null, t = t0 ? t0.querySelector('[data-trkdot]') : null; if (t && t.animate) t.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }], { duration: 220, easing: 'ease-out' }); });
